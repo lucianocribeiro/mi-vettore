@@ -6,13 +6,16 @@ import { procesarInhabilitacionesProgramadas } from "../lib/inhabilitaciones.js"
  * Jobs diarios disparados por Vercel Cron (ver "crons" en vercel.json).
  * En Vercel no corre node-cron (startComunicacionesScheduler solo arranca
  * con app.listen local), así que estos endpoints lo reemplazan.
- * Vercel manda `Authorization: Bearer <CRON_SECRET>`.
+ * Si CRON_SECRET está definido, Vercel manda `Authorization: Bearer <CRON_SECRET>`
+ * y se exige. Sin CRON_SECRET queda abierto: el job es idempotente (solo aplica
+ * lo que ya corresponde por fecha), así que dispararlo de más no cambia nada.
  */
 const router = Router();
 
 function autorizado(header: string | undefined): boolean {
   const secret = process.env.CRON_SECRET;
-  if (!secret || !header) return false;
+  if (!secret) return true;
+  if (!header) return false;
   const a = Buffer.from(header);
   const b = Buffer.from(`Bearer ${secret}`);
   return a.length === b.length && timingSafeEqual(a, b);
