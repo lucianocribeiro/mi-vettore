@@ -165,7 +165,7 @@ const perOpts=(sel,min)=>PERIODS.filter(p=>!min||p>=min).map(p=>`<option value="
 /* ================= STATE ================= */
 const TALADEL=B.talleres.map(t=>({id:t.id,fecha:t.fecha,empresa:t.empresa,tipo:'Taller',desc:('Taller OT - '+(t.desc||'s/ref')).trim(),patente:t.patente||'',importe:t.importe,cuotas:[{n:1,periodo:perOf(t.fecha),importe:t.importe}]}));
 const ALLADEL=B.adelantos.concat(TALADEL);
-let S,D,NM={},UI={mod:'liq',p:B.PEND,det:null,sel:new Set(),ov:{},search:'',adelF:'pend',factP:B.PEND,showAll:false,panelMode:'per',panelP:null,panelE:null,drawer:null,role:'operador',naftaOpen:new Set(),naftaDet:new Set()};
+let S,D,NM={},UI={mod:'liq',p:B.PEND,det:null,sel:new Set(),ov:{},search:'',adelF:'pend',factP:B.PEND,showAll:false,panelMode:'per',panelP:null,panelE:null,drawer:null,role:'operador',naftaOpen:new Set(),naftaPat:new Set(),naftaDet:new Set()};
 try{UI.role=localStorage.getItem('vt_role')||'operador'}catch(e){}
 UI.upFact=B.PEND;UI.upNafta=B.PEND;
 function baseState(){
@@ -785,20 +785,26 @@ function naftaPer(p,pers){
   const G=hist?S.nhist[p].map(([e,pat,t,c,l,i])=>({empresa:e,patente:pat,tipo:t,cargas:c,litros:l,importe:i,liq:[p],refs:[]})):naftaGroups(p,'per').map(g=>({...g,liq:g.liq}));
   const by={};G.forEach(g=>{const k=g.empresa||'(sin empresa asignada)';(by[k]=by[k]||[]).push(g)});
   const ks=Object.keys(by).sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base'}));const tg=sum(G.filter(g=>g.tipo==='GNC'),'importe'),tt=sum(G,'importe');
-  const openEmp=UI.naftaOpen||(UI.naftaOpen=new Set()),openDet=UI.naftaDet||(UI.naftaDet=new Set());
-  const more=(id,isOpen,label)=>`<button type="button" class="naf-more ${isOpen?'open':''}" data-a="${id}" data-k="${esc(label)}"><span class="chev">▸</span> ${isOpen?'Ocultar':'Más información'}</button>`;
+  const openEmp=UI.naftaOpen||(UI.naftaOpen=new Set()),openPat=UI.naftaPat||(UI.naftaPat=new Set()),openDet=UI.naftaDet||(UI.naftaDet=new Set());
+  const tog=(id,isOpen,key,label)=>`<button type="button" class="naf-tog ${isOpen?'open':''}" data-a="${id}" data-k="${esc(key)}" title="${isOpen?'Ocultar':'Ver'} ${esc(label)}" aria-expanded="${isOpen}">${isOpen?'−':'+'}</button>`;
   const stChip=(g)=>{const refs=g.refs||[];const allLiq=refs.length&&refs.every(r=>D.nLiq[r]);const someLiq=refs.some(r=>D.nLiq[r]);
     return hist?'<span class="chip g">Liquidado (histórico)</span>':allLiq?'<span class="chip g">Liquidado</span>':someLiq||(g.liq&&g.liq.length)?`<span class="chip g">Liquidado</span>${someLiq&&!allLiq?' <span class="chip w">parcial</span>':''}`:'<span class="chip w">Pendiente</span>'};
+  // Estado de un conjunto (empresa / patente): junta las cargas de todos sus grupos.
+  const stAll=gs=>stChip({refs:gs.flatMap(g=>g.refs||[]),liq:gs.some(g=>g.liq&&g.liq.length)?[1]:[]});
+  const pl=(n,s,pls)=>`${n} ${n===1?s:pls}`;
   return `<div class="card"><div class="ch"><h3>Detalle por empresa · quincena de la carga</h3><select data-a="naftaP" data-ch="1">${pers.map(x=>`<option value="${x}" ${x===p?'selected':''}>${pLabel(x)}${S.nhist[x]?' (histórico)':''}</option>`).join('')}</select><div class="sp"></div><span class="mut small">${fn(sum(G,'cargas'))} cargas · GNC ${fm(tg)} · Nafta ${fm(tt-tg)} · Total <b style="color:#fff">${fm(tt)}</b></span><button class="btn sm" data-a="export" style="margin-left:8px">⤓ Excel</button></div>
-  <div class="tw" style="border:0;border-radius:0;max-height:600px"><table><thead><tr><th>Empresa de transporte</th><th>Patente</th><th>Tipo</th><th class="n">Cargas</th><th class="n">Importe</th><th>Estado</th></tr></thead><tbody>
-  ${ks.map(k=>{const gs=by[k].sort((a,b)=>a.patente.localeCompare(b.patente)||a.tipo.localeCompare(b.tipo));const tot=sum(gs,'importe');
-    const empOpen=openEmp.has(k);const nPat=new Set(gs.map(g=>g.patente)).size;
-    return `<tr class="grp"><td class="${k[0]==='('?'neg':''}"><b>${esc(k)}</b>${more('naftaEmp',empOpen,k)}<div class="subt">Subtotal · ${nPat} patente${nPat===1?'':'s'} · ${gs.length} línea${gs.length===1?'':'s'}</div></td><td></td><td></td><td class="n">${sum(gs,'cargas')}</td><td class="n"><b>${fm(tot)}</b></td><td></td></tr>`+
-    (empOpen?gs.map(g=>{const dk=k+'|'+g.patente+'|'+g.tipo;const detOpen=openDet.has(dk);const refs=g.refs||[];
-      return `<tr><td></td><td>${esc(g.patente)}${refs.length?more('naftaDet',detOpen,dk):''}</td><td><span class="chip ${g.tipo==='GNC'?'b':''}">${g.tipo}</span></td><td class="n">${g.cargas}</td><td class="n">${fm(g.importe)}</td><td>${stChip(g)}</td></tr>`+
-      (detOpen?refs.map(ref=>{const r=naftaRaw(ref);if(!r)return '';const liq=D.nLiq[ref];
-        return `<tr class="naf-line"><td colspan="3"><span class="mut small">${fD(r[0])}${r[1]?' · '+esc(String(r[1])):''}${r[12]?' · '+esc(String(r[12])):''}${r[6]?' · '+esc(String(r[6])):''}${r[9]!=null?' · '+fn(+r[9]||0,1)+' L':''}</span></td><td class="n">1</td><td class="n">${fm(+r[10]||0)}</td><td>${liq?`<span class="chip g">Liquidado · ${pLabel(liq)}</span>`:'<span class="chip w">Pendiente</span>'}</td></tr>`}).join(''):'')}).join(''):'')}).join('')||'<tr><td colspan="6" class="empty">Sin cargas en esta quincena.</td></tr>'}
-  </tbody></table></div><p class="legend">La fila azulada es el <b>subtotal por empresa</b> (cargas + importe). GNC/Nafta se distinguen en la columna <b>Tipo</b>. Usá <b>Más información</b> para ver patentes y cada carga.</p></div>`;
+  <div class="tw" style="border:0;border-radius:0;max-height:600px"><table class="naf-tree"><thead><tr><th>Empresa de transporte · Patente · Tipo · Carga</th><th class="n">Cargas</th><th class="n">Importe</th><th>Estado</th></tr></thead><tbody>
+  ${ks.map(k=>{const gs=by[k].sort((a,b)=>a.patente.localeCompare(b.patente)||a.tipo.localeCompare(b.tipo));
+    const pats={};gs.forEach(g=>(pats[g.patente]=pats[g.patente]||[]).push(g));const pk=Object.keys(pats).sort((a,b)=>a.localeCompare(b));
+    const empOpen=openEmp.has(k);
+    return `<tr class="grp naf-l0"><td class="${k[0]==='('?'neg':''}">${tog('naftaEmp',empOpen,k,'patentes')}<b>${esc(k)}</b><div class="subt">Subtotal · ${pl(pk.length,'patente','patentes')}</div></td><td class="n">${sum(gs,'cargas')}</td><td class="n"><b>${fm(sum(gs,'importe'))}</b></td><td>${stAll(gs)}</td></tr>`+
+    (empOpen?pk.map(pat=>{const ps=pats[pat];const patKey=k+'|'+pat;const patOpen=openPat.has(patKey);
+      return `<tr class="naf-l1"><td>${tog('naftaPat',patOpen,patKey,'tipos de carga')}<b>${esc(pat)}</b><div class="subt">${ps.map(g=>g.tipo).join(' + ')}</div></td><td class="n">${sum(ps,'cargas')}</td><td class="n">${fm(sum(ps,'importe'))}</td><td>${stAll(ps)}</td></tr>`+
+      (patOpen?ps.map(g=>{const dk=patKey+'|'+g.tipo;const refs=g.refs||[];const detOpen=refs.length&&openDet.has(dk);
+        return `<tr class="naf-l2"><td>${refs.length?tog('naftaDet',detOpen,dk,'cargas'):'<span class="naf-tog-sp"></span>'}<span class="chip ${g.tipo==='GNC'?'b':''}">${g.tipo}</span></td><td class="n">${g.cargas}</td><td class="n">${fm(g.importe)}</td><td>${stChip(g)}</td></tr>`+
+        (detOpen?refs.map(ref=>{const r=naftaRaw(ref);if(!r)return '';const liq=D.nLiq[ref];
+          return `<tr class="naf-line"><td><span class="mut small">${fD(r[0])}${r[1]?' · '+esc(String(r[1])):''}${r[12]?' · '+esc(String(r[12])):''}${r[6]?' · '+esc(String(r[6])):''}${r[9]!=null?' · '+fn(+r[9]||0,1)+' L':''}</span></td><td class="n">1</td><td class="n">${fm(+r[10]||0)}</td><td>${liq?`<span class="chip g">Liquidado · ${pLabel(liq)}</span>`:'<span class="chip w">Pendiente</span>'}</td></tr>`}).join(''):'')}).join(''):'')}).join(''):'')}).join('')||'<tr><td colspan="4" class="empty">Sin cargas en esta quincena.</td></tr>'}
+  </tbody></table></div><p class="legend">Cada fila azulada es una <b>empresa con su total</b>. Tocá <b>+</b> para ir abriendo en cascada: <b>patente</b> → <b>tipo de carga</b> (Nafta / GNC) → <b>detalle de cada carga</b>.</p></div>`;
 }
 /* ================= 5 · LIQUIDACION ================= */
 function vLiq(){
@@ -1337,6 +1343,7 @@ document.addEventListener('click',e=>{
         delete S.liq[UI.p+'|'+UI.det];delLiq(c);toast('Liquidación reabierta')},'Reabrir');break}
     case 'toggleVhList':UI.vhList=!UI.vhList;render();break;
     case 'naftaEmp':{const s=UI.naftaOpen||(UI.naftaOpen=new Set());s.has(k)?s.delete(k):s.add(k);render();break}
+    case 'naftaPat':{const s=UI.naftaPat||(UI.naftaPat=new Set());s.has(k)?s.delete(k):s.add(k);render();break}
     case 'naftaDet':{const s=UI.naftaDet||(UI.naftaDet=new Set());s.has(k)?s.delete(k):s.add(k);render();break}
     case 'newCuadro':newCuadroForm();break;
     case 'editVh':vhForm(S.valores.find(v=>v.id===id));break;
