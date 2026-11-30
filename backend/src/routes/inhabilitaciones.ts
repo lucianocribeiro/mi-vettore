@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import { MASTER_WRITE_ROLES } from "../lib/roles.js";
 import { parseDateOnly } from "../lib/date-only.js";
+import { sendExcel } from "../lib/excel-export.js";
 import {
   esInhabilitacionFutura,
   hoyDateOnly,
@@ -144,8 +145,22 @@ router.post("/reporte-manana", ...ops, async (_req, res) => {
   }
 });
 
+/**
+ * Antes de listar, aplica lo que ya corresponde por fecha (programadas que
+ * empiezan y vencidas que terminaron), así la pantalla nunca muestra
+ * inhabilitaciones "Vencidas" esperando al cron nocturno.
+ */
+async function ponerAlDia(): Promise<void> {
+  try {
+    await procesarInhabilitacionesProgramadas();
+  } catch (err) {
+    console.error("[inhabilitaciones] no se pudo poner al día", err);
+  }
+}
+
 router.get("/", ...ops, async (_req, res) => {
   try {
+    await ponerAlDia();
     const items = await prisma.inhabilitacion.findMany({
       include: includeInh,
       orderBy: [{ desde: "desc" }, { createdAt: "desc" }],
@@ -162,6 +177,143 @@ router.get("/", ...ops, async (_req, res) => {
         ? "Falta migrar la base: ejecutá npx prisma migrate deploy en el backend (motivos / aplicadaAt)."
         : "Error al listar inhabilitaciones",
     });
+  }
+});
+
+const ENTIDAD_LABEL: Record<string, string> = {
+  EMPRESA: "Empresa",
+  CHOFER: "Chofer",
+  UNIDAD: "Unidad",
+};
+const TIPO_LABEL: Record<string, string> = {
+  DE_VACACIONES: "De vacaciones",
+  FUERA_SERVICIO: "Fuera de servicio",
+};
+const SITUACION_LABEL = {
+  PROGRAMADA: "Programada",
+  VIGENTE: "Vigente",
+  VENCIDA: "Vencida",
+  CERRADA: "Reactivado",
+} as const;
+type Situacion = keyof typeof SITUACION_LABEL;
+
+function ymd(d: Date | null | undefined): string {
+  return d ? d.toISOString().slice(0, 10) : "";
+}
+
+/** Misma regla que la pantalla (InhabilitacionesPage → situacion). */
+function situacionDe(
+  i: { cerradaAt: Date | null; aplicadaAt: Date | null; desde: Date; hasta: Date | null },
+  hoy: string
+): Situacion {
+  if (i.cerradaAt) return "CERRADA";
+  if (!i.aplicadaAt) return ymd(i.desde) > hoy ? "PROGRAMADA" : "VIGENTE";
+  if (i.hasta && ymd(i.hasta) < hoy) return "VENCIDA";
+  return "VIGENTE";
+}
+
+/**
+ * Excel de inhabilitaciones. Filtros (query, todos opcionales):
+ * - desde / hasta (YYYY-MM-DD): inhabilitaciones cuyo período se cruza con el rango.
+ * - vista: PROGRAMADA | VIGENTE | VENCIDA | CERRADA (sin valor o TODAS = todas).
+ * - entidad: FLOTA (choferes + unidades) | CHOFER | UNIDAD | EMPRESA (sin valor = todas).
+ * - q: texto libre (nombre, patente, DNI/CUIT, empresa o motivo).
+ */
+router.get("/export", ...ops, async (req, res) => {
+  try {
+    await ponerAlDia();
+    const desdeQ = parseDateOnly(req.query.desde);
+    const hastaQ = parseDateOnly(req.query.hasta);
+    const vista = String(req.query.vista ?? "").toUpperCase();
+    const entidad = String(req.query.entidad ?? "").toUpperCase();
+    const q = String(req.query.q ?? "").trim().toLowerCase();
+
+    const where: Prisma.InhabilitacionWhereInput = {};
+    if (entidad === "FLOTA") where.entidad = { in: ["CHOFER", "UNIDAD"] };
+    else if (entidad === "CHOFER" || entidad === "UNIDAD" || entidad === "EMPRESA")
+      where.entidad = entidad;
+    const and: Prisma.InhabilitacionWhereInput[] = [];
+    if (hastaQ) and.push({ desde: { lte: hastaQ } });
+    if (desdeQ) and.push({ OR: [{ hasta: null }, { hasta: { gte: desdeQ } }] });
+    if (and.length) where.AND = and;
+
+    const items = await prisma.inhabilitacion.findMany({
+      where,
+      include: includeInh,
+      orderBy: [{ desde: "desc" }, { createdAt: "desc" }],
+    });
+
+    const hoy = ymd(hoyDateOnly());
+    const quien = (p: { nombre: string | null; email: string } | null) =>
+      p ? p.nombre || p.email : "";
+
+    const rows = items
+      .map((i) => {
+        const situacion = situacionDe(i, hoy);
+        const nombre = i.empresa
+          ? i.empresa.nombre
+          : i.chofer
+            ? `${i.chofer.nombre} ${i.chofer.apellido}`.trim()
+            : (i.camioneta?.patente ?? "");
+        const documento = i.empresa
+          ? i.empresa.cuit
+          : i.chofer
+            ? i.chofer.dni
+            : [i.camioneta?.marca, i.camioneta?.modelo].filter(Boolean).join(" ");
+        const empresa = i.chofer?.empresa?.nombre ?? i.camioneta?.empresa?.nombre ?? "";
+        const fin = i.cerradaAt ?? new Date();
+        const dias = Math.max(0, Math.floor((fin.getTime() - i.desde.getTime()) / 86_400_000));
+        return {
+          situacion,
+          entidad: ENTIDAD_LABEL[i.entidad] ?? i.entidad,
+          tipo: (i.tipo && TIPO_LABEL[i.tipo]) || "",
+          nombre,
+          documento,
+          empresa,
+          motivo: i.motivo,
+          desde: ymd(i.desde),
+          hasta: i.hasta ? ymd(i.hasta) : "sin fecha",
+          dias,
+          estado: SITUACION_LABEL[situacion],
+          registro: quien(i.creadoPor),
+          registroFecha: ymd(i.createdAt),
+          cierre: quien(i.cerradaPor),
+          cierreFecha: ymd(i.cerradaAt),
+        };
+      })
+      .filter((r) => !vista || vista === "TODAS" || r.situacion === vista)
+      .filter(
+        (r) =>
+          !q ||
+          [r.nombre, r.documento, r.empresa, r.motivo].join(" ").toLowerCase().includes(q)
+      );
+
+    const rango =
+      desdeQ || hastaQ ? `_${ymd(desdeQ) || "inicio"}_a_${ymd(hastaQ) || "hoy"}` : "";
+    await sendExcel(res, {
+      sheetName: "Inhabilitaciones",
+      filename: `inhabilitaciones${rango}.xlsx`,
+      columns: [
+        { header: "Estado", key: "estado", width: 12 },
+        { header: "Entidad", key: "entidad", width: 10 },
+        { header: "Tipo", key: "tipo", width: 16 },
+        { header: "Nombre / Patente", key: "nombre", width: 26 },
+        { header: "DNI / CUIT / Modelo", key: "documento", width: 20 },
+        { header: "Empresa", key: "empresa", width: 24 },
+        { header: "Motivo", key: "motivo", width: 36 },
+        { header: "Desde", key: "desde", width: 12 },
+        { header: "Hasta", key: "hasta", width: 12 },
+        { header: "Días", key: "dias", width: 7 },
+        { header: "Registró", key: "registro", width: 20 },
+        { header: "Fecha registro", key: "registroFecha", width: 14 },
+        { header: "Reactivó / cerró", key: "cierre", width: 20 },
+        { header: "Fecha cierre", key: "cierreFecha", width: 14 },
+      ],
+      rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "No se pudo exportar" });
   }
 });
 

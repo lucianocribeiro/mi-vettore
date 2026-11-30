@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../auth/AuthContext";
-import { apiFetch, ApiError } from "../../lib/api";
+import { apiDownload, apiFetch, ApiError } from "../../lib/api";
 import { formatDate } from "../../types";
 import { InhabilitarDialog } from "../m5/InhabilitarDialog";
 
@@ -148,6 +148,10 @@ export function InhabilitacionesPage() {
   /** Por defecto: choferes + unidades (sin empresas), como pidió el cliente. */
   const [entidad, setEntidad] = useState<"" | "FLOTA" | Inhabilitacion["entidad"]>("FLOTA");
   const [q, setQ] = useState("");
+  /** Rango de fechas: muestra las inhabilitaciones cuyo período se cruza con él. */
+  const [fDesde, setFDesde] = useState("");
+  const [fHasta, setFHasta] = useState("");
+  const [exportando, setExportando] = useState(false);
   const [editando, setEditando] = useState<Inhabilitacion | null>(null);
   const [showMotivos, setShowMotivos] = useState(false);
   const [nuevoMotivo, setNuevoMotivo] = useState("");
@@ -189,10 +193,34 @@ export function InhabilitacionesPage() {
     return items.filter((i) => {
       if (entidad === "FLOTA" && i.entidad === "EMPRESA") return false;
       if (entidad && entidad !== "FLOTA" && i.entidad !== entidad) return false;
+      if (fHasta && i.desde.slice(0, 10) > fHasta) return false;
+      if (fDesde && i.hasta && i.hasta.slice(0, 10) < fDesde) return false;
       if (!t) return true;
       return [nombreDe(i), detalleDe(i, false), i.motivo].join(" ").toLowerCase().includes(t);
     });
-  }, [items, entidad, q]);
+  }, [items, entidad, q, fDesde, fHasta]);
+
+  async function exportarExcel() {
+    if (!token) return;
+    setExportando(true);
+    try {
+      const params = new URLSearchParams();
+      if (fDesde) params.set("desde", fDesde);
+      if (fHasta) params.set("hasta", fHasta);
+      if (vista !== "TODAS") params.set("vista", vista);
+      if (entidad) params.set("entidad", entidad);
+      if (q.trim()) params.set("q", q.trim());
+      await apiDownload(
+        `/api/inhabilitaciones/export?${params.toString()}`,
+        token,
+        "inhabilitaciones.xlsx"
+      );
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "No se pudo exportar");
+    } finally {
+      setExportando(false);
+    }
+  }
 
   const counts = useMemo(() => {
     const c: Record<Vista, number> = {
@@ -442,7 +470,10 @@ export function InhabilitacionesPage() {
 
       <div className="mb-4 space-y-3">
         <div className="flex flex-wrap gap-2">
-          {VISTAS.map((v) => (
+          {VISTAS.filter(
+            // "Vencidas" solo aparece si hay alguna (el sistema las reactiva solo).
+            (v) => v.id !== "VENCIDA" || counts.VENCIDA > 0 || vista === "VENCIDA"
+          ).map((v) => (
             <button
               key={v.id}
               type="button"
@@ -474,6 +505,48 @@ export function InhabilitacionesPage() {
             placeholder="Buscar nombre, patente o motivo…"
             className="min-h-10 w-full rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-card)] px-3 text-sm text-[var(--vl-text)] outline-none focus:border-[#1e4080] sm:max-w-md"
           />
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-xs text-[var(--vl-text-muted)]">
+            Desde
+            <input
+              type="date"
+              value={fDesde}
+              max={fHasta || undefined}
+              onChange={(e) => setFDesde(e.target.value)}
+              className="min-h-10 rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-card)] px-3 text-sm text-[var(--vl-text)]"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-[var(--vl-text-muted)]">
+            Hasta
+            <input
+              type="date"
+              value={fHasta}
+              min={fDesde || undefined}
+              onChange={(e) => setFHasta(e.target.value)}
+              className="min-h-10 rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-card)] px-3 text-sm text-[var(--vl-text)]"
+            />
+          </label>
+          {(fDesde || fHasta) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFDesde("");
+                setFHasta("");
+              }}
+              className="min-h-10 rounded-md px-2 text-xs font-medium text-[var(--vl-text-muted)] hover:underline"
+            >
+              Limpiar fechas
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={exportando}
+            onClick={() => void exportarExcel()}
+            className="min-h-10 rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-card)] px-3 text-xs font-semibold text-[var(--vl-heading)] disabled:opacity-50"
+          >
+            {exportando ? "Exportando…" : "Exportar Excel"}
+          </button>
         </div>
       </div>
 

@@ -32,11 +32,16 @@ function fecha(v: unknown): Date | null | undefined {
 
 /** Inicio del día de hoy (UTC mediodía vía parseDateOnly de YYYY-MM-DD). */
 export function hoyDateOnly(): Date {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return parseDateOnly(`${y}-${m}-${day}`)!;
+  // Fecha de hoy en Argentina, no la del servidor (Vercel corre en UTC: de 21 a
+  // 24 h ya sería "mañana" y se aplicaban/vencían inhabilitaciones un día antes).
+  const tz = process.env.COMUNICACIONES_TZ || "America/Argentina/Buenos_Aires";
+  const ymd = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  return parseDateOnly(ymd)!;
 }
 
 /** True si `desde` es estrictamente posterior a hoy → programar, no aplicar aún. */
