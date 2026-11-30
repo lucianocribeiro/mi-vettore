@@ -22,6 +22,12 @@
       }
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/inhabilitaciones",
+      "schedule": "5 3 * * *"
+    }
+  ],
   "headers": [
     {
       "source": "/index.html",

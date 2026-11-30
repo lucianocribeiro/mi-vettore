@@ -28,6 +28,7 @@ const { documentosRouter } = require("./routes/documentos.js");
 const { flotaImportRouter } = require("./routes/flota-import.js");
 const { diagnosticoRouter } = require("./routes/diagnostico.js");
 const { liquidacionesRouter } = require("./routes/liquidaciones.js");
+const { cronRouter } = require("./routes/cron.js");
 const { startComunicacionesScheduler } = require("./lib/comunicaciones-scheduler.js");
 const { isSmtpConfigured } = require("./lib/mailer.js");
 const { getUploadsRoot } = require("./lib/uploads.js");
@@ -87,6 +88,7 @@ app.use("/api/marcas-camioneta", marcasCamionetaRouter);
 app.use("/api/sugerencias", sugerenciasRouter);
 app.use("/api/alertas", alertasRouter);
 app.use("/api/liquidaciones", liquidacionesRouter);
+app.use("/api/cron", cronRouter);
 
 /** Producción single-host: servir el build de Vite desde ../frontend/dist */
 const serveFrontend = process.env.SERVE_FRONTEND === "true";
