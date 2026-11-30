@@ -5,7 +5,6 @@ import { useAuth } from "../../auth/AuthContext";
 /** Slug de URL ↔ clave interna del prototipo (MODS). */
 export const LIQ_MODS = [
   { slug: "valores-hora", mod: "vh", label: "Valores hora" },
-  { slug: "adelantos", mod: "adel", label: "Adelantos" },
   { slug: "prestamos", mod: "prest", label: "Préstamos" },
   { slug: "nafta", mod: "nafta", label: "Nafta" },
   { slug: "facturacion", mod: "fact", label: "Facturación" },
@@ -52,7 +51,7 @@ export function LiquidacionesPage() {
     : etapa && MOD_BY_SLUG[etapa]
       ? (etapa as LiqSlug)
       : null;
-  const mod = slug ? MOD_BY_SLUG[slug]! : "adel";
+  const mod = slug ? MOD_BY_SLUG[slug]! : "prest";
   const role = user?.rol === "ADMINISTRADOR" ? "admin" : "operador";
 
   // src estable: no recargar el iframe al cambiar de etapa (postMessage).
@@ -173,6 +172,8 @@ export function LiquidacionesPage() {
   }, [mod]);
 
   if (!slug) {
+    // Adelantos se unificó con Préstamos (sin actualización).
+    if (etapa === "adelantos") return <Navigate to="/liquidaciones/prestamos" replace />;
     return <Navigate to="/liquidaciones/valores-hora" replace />;
   }
 

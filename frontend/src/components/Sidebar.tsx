@@ -157,7 +157,6 @@ const NAV: NavItem[] = [
     roles: ["ADMINISTRADOR", "OPERACIONES"],
     children: [
       { to: "/liquidaciones/valores-hora", label: "Valores hora" },
-      { to: "/liquidaciones/adelantos", label: "Adelantos" },
       { to: "/liquidaciones/prestamos", label: "Préstamos" },
       { to: "/liquidaciones/nafta", label: "Nafta" },
       { to: "/liquidaciones/facturacion", label: "Facturación" },
