@@ -1070,6 +1070,8 @@ function ensureModalHost(){
     host.id='vt-liq-modal-host';
     doc.body.appendChild(host);
   }
+  // Los modales viven en la página de Mi Vettore (fuera del iframe): el separador de miles al tipear se engancha acá.
+  host.oninput=e=>moneyTyping(e.target);
   if(!doc.getElementById('vt-liq-modal-css')){
     const st=doc.createElement('style');
     st.id='vt-liq-modal-css';
@@ -1395,12 +1397,15 @@ document.addEventListener('change',e=>{
   }
   rebuild();render();
 });
-document.addEventListener('input',e=>{
-  const t=e.target;
+function moneyTyping(t){
   if(isMoneyInput(t)&&!t.disabled&&!t.readOnly){
     const next=fmtMoneyTyping(t.value);
     if(next!==t.value){const end=t.selectionEnd||next.length;t.value=next;try{t.setSelectionRange(end,end)}catch(_){}}
   }
+}
+document.addEventListener('input',e=>{
+  const t=e.target;
+  moneyTyping(t);
   const el=t.closest&&t.closest('[data-in]');if(!el)return;UI.search=el.value;const pos=el.selectionStart;render();const n=document.querySelector('[data-a="search"]');if(n){n.focus();n.setSelectionRange(pos,pos)}
 });
 document.getElementById('fileIn').addEventListener('change',async e=>{await handleFiles(e.target.files);rebuild();render()});
