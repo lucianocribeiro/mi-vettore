@@ -220,6 +220,18 @@ function situacionDe(
  * - entidad: FLOTA (choferes + unidades) | CHOFER | UNIDAD | EMPRESA (sin valor = todas).
  * - q: texto libre (nombre, patente, DNI/CUIT, empresa o motivo).
  */
+/** Texto libre del motivo sin repetir el nombre del motivo elegido en el listado. */
+function detalleMotivo(texto: string, motivoCat: string | undefined): string {
+  if (!motivoCat) return texto;
+  for (const prefijo of ["", "Empresa inhabilitada: "]) {
+    if (texto === `${prefijo}${motivoCat}`) return prefijo.replace(/: $/, "");
+    if (texto.startsWith(`${prefijo}${motivoCat}: `)) {
+      return `${prefijo}${texto.slice(prefijo.length + motivoCat.length + 2)}`;
+    }
+  }
+  return texto;
+}
+
 router.get("/export", ...ops, async (req, res) => {
   try {
     await ponerAlDia();
@@ -271,7 +283,8 @@ router.get("/export", ...ops, async (req, res) => {
           nombre,
           documento,
           empresa,
-          motivo: i.motivo,
+          motivo: i.motivoCat?.nombre ?? "Sin motivo del listado",
+          detalle: detalleMotivo(i.motivo, i.motivoCat?.nombre),
           desde: ymd(i.desde),
           hasta: i.hasta ? ymd(i.hasta) : "sin fecha",
           dias,
@@ -286,7 +299,10 @@ router.get("/export", ...ops, async (req, res) => {
       .filter(
         (r) =>
           !q ||
-          [r.nombre, r.documento, r.empresa, r.motivo].join(" ").toLowerCase().includes(q)
+          [r.nombre, r.documento, r.empresa, r.motivo, r.detalle]
+            .join(" ")
+            .toLowerCase()
+            .includes(q)
       );
 
     const rango =
@@ -301,7 +317,8 @@ router.get("/export", ...ops, async (req, res) => {
         { header: "Nombre / Patente", key: "nombre", width: 26 },
         { header: "DNI / CUIT / Modelo", key: "documento", width: 20 },
         { header: "Empresa", key: "empresa", width: 24 },
-        { header: "Motivo", key: "motivo", width: 36 },
+        { header: "Motivo", key: "motivo", width: 22 },
+        { header: "Detalle", key: "detalle", width: 40 },
         { header: "Desde", key: "desde", width: 12 },
         { header: "Hasta", key: "hasta", width: 12 },
         { header: "Días", key: "dias", width: 7 },
