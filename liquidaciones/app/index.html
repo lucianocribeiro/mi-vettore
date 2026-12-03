@@ -247,7 +247,7 @@ html,body{margin:0;height:auto!important;min-height:0;overflow:visible!important
 <div class="toast" id="toast"></div>
 <input type="file" id="fileIn" accept=".xlsx,.xls,.csv" multiple style="display:none">
 <script>
-// Datos base (histórico de empresas, valores hora, adelantos, préstamos…): no van en este archivo público.
+// Datos base (histórico de empresas, valores hora, adelantos, descuentos…): no van en este archivo público.
 // Se leen con la sesión del usuario desde la base (documento cfg/seed). Sin sesión o sin datos, arranca vacío.
 const B=(function(){
   const vacio={empresas:[],valores:[],patentes:[],fact:{},nafta:{},naftaKeys:[],adelantos:[],talleres:[],prestamos:[],cuotas:{},pagos:{},PEND:"2026-10-2"};
@@ -267,7 +267,7 @@ const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','di
 const MESL=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const TIPOS=['Adelanto','Gastos camioneta','Habilitaciones','Seguros','Taller'];
 const NHDR=['FECHA','HORA','UNIDAD','PLACA','TARJETA','MONEDERO','PRODUCTO/SERVICIO','TRANSACCIÓN','PRECIO LTS','LITROS','M.N.','NETO','ESTACIÓN','ODÓMETRO'];
-const MODS=[['vh','','Valores hora'],['prest','','Préstamos'],['nafta','','Nafta'],['fact','','Facturación'],['liq','','Liquidación'],['pago','','Pago'],['panel','','Panel de control'],['cat','','Catálogos']];
+const MODS=[['vh','','Valores hora'],['prest','','Descuentos'],['nafta','','Nafta'],['fact','','Facturación'],['liq','','Liquidación'],['pago','','Pago'],['panel','','Panel de control'],['cat','','Catálogos']];
 const CAT_DIV_DEFAULT=['Frio','Frio Low','Seco','Seco Low'];
 const CAT_TIPO_DEFAULT=['Honorarios','Haberes','Clasica'];
 function labelTipoCat(t){return t==='Clasica'?'Clásica':t}
@@ -678,7 +678,7 @@ function formConvertirNegativo(){
   modal('Convertir saldo negativo en adelanto',
     `<div class="full"><div class="alert info" style="margin:0 0 10px">La liquidación de <b>${esc(r.empresa)}</b> tiene saldo <b class="neg">${fm(r.saldo)}</b>. Se genera un adelanto por <b>${fm(monto)}</b> (a debitar desde la quincena siguiente) y esta liquidación se cierra en <b>$0</b>. No se permiten cierres en negativo.</div>
      ${fld('Cuotas del nuevo adelanto',`<input type="number" name="ncuotas" min="1" max="36" step="1" value="1">`)}
-     <div class="mut small">Primera cuota: <b>${pLabel(pNext(p))}</b> · Tipo: Saldo liquidación</div></div>`,
+     <div class="mut small">Primera cuota: <b>${pLabel(pNext(p))}</b> · Concepto: Saldo liquidación</div></div>`,
     fd=>{
       const err=convertirNegativoYCerrar(p,k,UI.ov[key],fd.ncuotas);
       if(err)return err;
@@ -710,7 +710,7 @@ const searchBox=(ph,w)=>`<input type="text" ${w?`style="width:${w}px"`:'class="g
 const cuotaState=(a,c)=>D.cuotaLiq[a.id+'#'+c.n];
 const tiposAll=()=>[...new Set(S.tipos.map(t=>t.nombre).concat(Object.values(S.adel).filter(a=>!a.deleted).map(a=>a.tipo),Object.values(S.prest).filter(l=>!l.deleted).map(l=>l.tipo)))].filter(Boolean);
 const tiposAct=()=>S.tipos.filter(t=>t.activo).map(t=>t.nombre);
-/* Préstamos: un solo módulo. Sin actualización = monto en $ (cuotas fijas);
+/* Descuentos: un solo módulo. Sin actualización = monto en $ (cuotas fijas);
    con actualización = horas de trabajo que se descuentan al valor hora vigente. */
 function vPrest(){
   const k=['sin','con'].includes(UI.prestK)?UI.prestK:'all',hoy=today();
@@ -721,19 +721,19 @@ function vPrest(){
   const tipos=[...new Set((k==='con'?[]:tiposAll()).concat(act.map(x=>x.tipo).filter(Boolean)))];
   const kpi=(l,v,sub)=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   const pill=(id,l)=>`<button class="pill ${UI.prestF===id?'on':''}" data-a="prestF" data-k="${id}">${l}</button>`;
-  return `<div class="toolbar"><button class="btn primary" data-a="newPrest">+ Registrar préstamo</button><span class="mut small">Con actualización:</span>${tab('all','Todos')}${tab('sin','No · monto $')}${tab('con','Sí · horas')}</div>
-  <div class="kpis">${kpi('Saldo a descontar',fm(sum(act,x=>x.saldoHoy)),`${act.length} préstamos activos${con.length?' · horas a valor hora actual':''}`)}
-   ${k!=='sin'?kpi('Saldo en horas',`${fn(sum(con,'saldo'),1)} hs`,`${con.length} préstamos en horas · VH vigente al ${fD(hoy)}`):''}
+  return `<div class="toolbar"><button class="btn primary" data-a="newPrest">+ Registrar descuento</button><span class="mut small">Con actualización:</span>${tab('all','Todos')}${tab('sin','No · monto $')}${tab('con','Sí · horas')}</div>
+  <div class="kpis">${kpi('Saldo a descontar',fm(sum(act,x=>x.saldoHoy)),`${act.length} descuentos activos${con.length?' · horas a valor hora actual':''}`)}
+   ${k!=='sin'?kpi('Saldo en horas',`${fn(sum(con,'saldo'),1)} hs`,`${con.length} descuentos en horas · VH vigente al ${fD(hoy)}`):''}
    ${tipos.map(t=>{const x=act.filter(r=>r.tipo===t);return kpi(esc(t),fmz(sum(x,'saldoHoy')),`${x.length} pendientes`)}).join('')}
-   ${act.some(x=>!x.tipo)?kpi('Sin tipo',fmz(sum(act.filter(x=>!x.tipo),'saldoHoy')),`${act.filter(x=>!x.tipo).length} pendientes`):''}</div>
-  <div class="toolbar"><button class="btn" data-a="tipos">Tipos de préstamo</button>${pill('Activos','Activos')}${pill('Finalizado','Finalizados')}${pill('all','Todos')}
-   <select data-a="adelT" data-ch="1"><option value="">Todos los tipos</option>${tiposAll().map(t=>`<option ${UI.adelT===t?'selected':''}>${esc(t)}</option>`).join('')}</select>${searchBox('Buscar empresa, descripción o patente...')}<div class="sp"></div><button class="btn" data-a="export">⤓ Excel</button></div>
-  <div class="tw"><table class="prest-t"><thead><tr><th>Fecha</th><th>Empresa de transporte</th><th>Tipo</th><th>Descripción</th><th class="n">Monto</th><th class="n">Horas solicitadas</th><th class="n">Valor hora actual</th><th class="n">Cuota actual</th><th class="n">Avance</th><th class="n">Saldo</th><th>Estado</th><th>Patente</th><th></th></tr></thead><tbody>
-  ${R.slice(0,350).map(prestRow).join('')||'<tr><td colspan="13" class="empty">Sin préstamos.</td></tr>'}
+   ${act.some(x=>!x.tipo)?kpi('Sin concepto',fmz(sum(act.filter(x=>!x.tipo),'saldoHoy')),`${act.filter(x=>!x.tipo).length} pendientes`):''}</div>
+  <div class="toolbar"><button class="btn" data-a="tipos">Conceptos de descuento</button>${pill('Activos','Activos')}${pill('Finalizado','Finalizados')}${pill('all','Todos')}
+   <select data-a="adelT" data-ch="1"><option value="">Todos los conceptos</option>${tiposAll().map(t=>`<option ${UI.adelT===t?'selected':''}>${esc(t)}</option>`).join('')}</select>${searchBox('Buscar empresa, descripción o patente...')}<div class="sp"></div><button class="btn" data-a="export">⤓ Excel</button></div>
+  <div class="tw"><table class="prest-t"><thead><tr><th>Fecha</th><th>Empresa de transporte</th><th>Concepto</th><th>Descripción</th><th class="n">Monto</th><th class="n">Horas solicitadas</th><th class="n">Valor hora actual</th><th class="n">Cuota actual</th><th class="n">Avance</th><th class="n">Saldo</th><th>Estado</th><th>Patente</th><th></th></tr></thead><tbody>
+  ${R.slice(0,350).map(prestRow).join('')||'<tr><td colspan="13" class="empty">Sin descuentos.</td></tr>'}
   </tbody></table></div>${R.length>350?`<p class="legend">Mostrando 350 de ${R.length}.</p>`:''}
-  <p class="legend"><b>Sin actualización</b> (monto $): se descuenta en cuotas fijas; la 1ª cuota no puede debitarse más de <b>1 quincena atrás</b> de la fecha de carga. Las órdenes de taller ingresan como tipo "Taller" en 1 cuota. <b>Con actualización</b> (horas): cada quincena se descuenta la cuota en horas × valor hora vigente; el monto en gris es el equivalente a la fecha de solicitud (horas × VH de la solicitud). Estados: <b>Activo</b> (se descuenta), <b>Refinanciado</b> (en horas, no se descuenta), <b>Finalizado</b> (sin saldo).</p>`;
+  <p class="legend"><b>Sin actualización</b> (monto $): se descuenta en cuotas fijas; la 1ª cuota no puede debitarse más de <b>1 quincena atrás</b> de la fecha de carga. Las órdenes de taller ingresan con concepto "Taller" en 1 cuota. <b>Con actualización</b> (horas): cada quincena se descuenta la cuota en horas × valor hora vigente; el monto en gris es el equivalente a la fecha de solicitud (horas × VH de la solicitud). Estados: <b>Activo</b> (se descuenta), <b>Refinanciado</b> (en horas, no se descuenta), <b>Finalizado</b> (sin saldo).</p>`;
 }
-/** Filas de la tabla consolidada de préstamos (sin actualización = $, con actualización = horas). */
+/** Filas de la tabla consolidada de descuentos (sin actualización = $, con actualización = horas). */
 function prestRows(k){
   const hoy=today(),R=[];
   if(k!=='con')Object.values(S.adel).filter(a=>!a.deleted).forEach(a=>{
@@ -784,9 +784,9 @@ function adelForm(a,pre){
   let plan=pendC.length?pendC.map(c=>({p:c.periodo,v:+c.importe})):[{p:nextOpen(perOf(d.fecha)<minP?minP:perOf(d.fecha)),v:+d.importe||0}];
   const clampPlan=()=>{plan.forEach((c,i)=>{const mn=i?pNext(plan[i-1].p):minP;if(c.p<mn)c.p=mn;c.p=nextOpen(c.p)})};
   clampPlan();
-  modal(isNew?'Registrar préstamo':'Editar préstamo · sin actualización',
+  modal(isNew?'Registrar descuento':'Editar descuento · sin actualización',
    (isNew?conActFld(false):'')+fld('Fecha',`<input type="date" name="fecha" required value="${d.fecha}" ${locked.length?'disabled':''}><div class="hint">La 1ª cuota no puede ir más atrás que <b>1 quincena</b> antes de esta fecha (mín. <span id="adelMinLbl">${pLabel(minP)}</span>).</div>`)+
-   fld('Tipo',`<select name="tipo" data-tipo="1">${[...new Set(tiposAct().concat(a?[d.tipo]:[]))].map(t=>`<option ${t===d.tipo?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Nuevo tipo…</option></select><input type="text" name="tipoNuevo" placeholder="Nombre del nuevo tipo" style="display:none;width:100%;margin-top:6px">`)+
+   fld('Concepto',`<select name="tipo" data-tipo="1">${[...new Set(tiposAct().concat(a?[d.tipo]:[]))].map(t=>`<option ${t===d.tipo?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Nuevo concepto…</option></select><input type="text" name="tipoNuevo" placeholder="Nombre del nuevo concepto" style="display:none;width:100%;margin-top:6px">`)+
    fld('Empresa de transporte',`<input type="text" name="empresa" list="dlE" required value="${esc(d.empresa)}" autocomplete="off" ${locked.length?'disabled':''}>${dlE()}`)+
    fld('Patente (opcional)',`<select name="patente" id="patSel"></select><div class="hint">Solo patentes habilitadas para la empresa.</div>`)+
    fld('Descripción',`<input type="text" name="desc" value="${esc(d.desc)}" placeholder="Ej.: EF 09/1 · Ref. 1206 VTV">`,1)+
@@ -794,7 +794,7 @@ function adelForm(a,pre){
    fld(locked.length?'Cuotas pendientes (sobre el saldo)':'Cantidad de cuotas',`<input type="number" name="ncuotas" min="1" max="36" step="1" value="${plan.length}">`)+
    `<div class="full"><label class="f">Plan de cuotas</label><div id="plan"></div><div class="hint" id="planMsg"></div><div class="hint">Si cambiás el período de una cuota, las siguientes se corren automáticamente. No se puede debitar antes que la anterior ni más de 1 quincena atrás de la fecha de carga. Tampoco en un período con liquidación <b>cerrada</b> de esa empresa.</div></div>`,
    fd=>{const e=EI()[norm(a?a.empresa:fd.empresa)];if(!e)return 'Solo se permiten empresas habilitadas o inhabilitadas del ABM (no inactivas).';
-     if(fd.tipo==='__new'){const nt=(fd.tipoNuevo||'').trim();if(!nt)return 'Escribí el nombre del nuevo tipo.';if(!S.tipos.some(t=>norm(t.nombre)===norm(nt))){S.tipos.push({nombre:nt,activo:true});saveCfg('tipos')}fd.tipo=S.tipos.find(t=>norm(t.nombre)===norm(nt)).nombre}
+     if(fd.tipo==='__new'){const nt=(fd.tipoNuevo||'').trim();if(!nt)return 'Escribí el nombre del nuevo concepto.';if(!S.tipos.some(t=>norm(t.nombre)===norm(nt))){S.tipos.push({nombre:nt,activo:true});saveCfg('tipos')}fd.tipo=S.tipos.find(t=>norm(t.nombre)===norm(nt)).nombre}
      const pat=fd.patente||'';const fecha=locked.length?a.fecha:fd.fecha;if(pat&&!patsOf(e.nombre,fecha).includes(pat)&&pat!==(a&&a.patente))return 'La patente no está habilitada para esa empresa.';
      minP=floorFromFecha(fecha);clampPlan();
      const rs=rest();
@@ -810,7 +810,7 @@ function adelForm(a,pre){
      const cuotas=locked.map(c=>({...c}));const nB=Math.max(0,...locked.map(c=>+c.n||0));plan.forEach((c,i)=>cuotas.push({n:nB+i+1,periodo:c.p,importe:Math.round(c.v*100)/100}));
      if(a){Object.assign(a,{tipo:fd.tipo,desc:fd.desc.trim(),patente:pat,cuotas});if(!locked.length)Object.assign(a,{fecha:fd.fecha,empresa:e.nombre,importe});saveAdel(a)}
      else{const x={id:uid('n'),fecha:fd.fecha,empresa:e.nombre,tipo:fd.tipo,desc:fd.desc.trim(),patente:pat,importe,cuotas};S.adel[x.id]=x;saveAdel(x)}
-     rebuild();toast(a?'Préstamo actualizado':'Préstamo registrado');
+     rebuild();toast(a?'Descuento actualizado':'Descuento registrado');
    },'Guardar',true);
   F=$liq('mform');
   const rest=()=>(locked.length?+a.importe:(pm(F.importe.value)||0))-lockedSum;
@@ -834,31 +834,31 @@ function adelForm(a,pre){
   F.addEventListener('input',e=>{const t=e.target;if(t.dataset.vi!=null){plan[+t.dataset.vi].v=pm(t.value)||0;msg()}if(t.name==='importe'){resplit();draw()}if(t.name==='empresa'){pats();clampPlan();draw()}});
 }
 function tiposForm(){const L=S.tipos.map(t=>({...t,n:Object.values(S.adel).filter(a=>!a.deleted&&a.tipo===t.nombre).length+Object.values(S.prest).filter(l=>!l.deleted&&l.tipo===t.nombre).length}));
-  modal('Tipos de préstamo',`<div class="full"><div class="hint" style="margin-bottom:8px">Renombrar un tipo actualiza los préstamos que lo usan. Un tipo desactivado deja de ofrecerse en altas nuevas pero se conserva en los registros.</div><table><thead><tr><th>Nombre</th><th class="n">Préstamos</th><th>Activo</th></tr></thead><tbody>${L.map((t,i)=>`<tr><td><input type="text" name="t${i}" value="${esc(t.nombre)}" style="width:100%"></td><td class="n">${t.n}</td><td><input type="checkbox" name="a${i}" ${t.activo?'checked':''}></td></tr>`).join('')}<tr><td><input type="text" name="tnew" placeholder="+ Nuevo tipo" style="width:100%"></td><td></td><td></td></tr></tbody></table></div>`,
-  fd=>{const names=L.map((t,i)=>(fd['t'+i]||'').trim());if(names.some(n=>!n))return 'Ningún tipo puede quedar sin nombre.';if(new Set(names.map(norm)).size!==names.length)return 'Hay tipos repetidos.';
+  modal('Conceptos de descuento',`<div class="full"><div class="hint" style="margin-bottom:8px">Renombrar un concepto actualiza los descuentos que lo usan. Un concepto desactivado deja de ofrecerse en altas nuevas pero se conserva en los registros.</div><table><thead><tr><th>Nombre</th><th class="n">Descuentos</th><th>Activo</th></tr></thead><tbody>${L.map((t,i)=>`<tr><td><input type="text" name="t${i}" value="${esc(t.nombre)}" style="width:100%"></td><td class="n">${t.n}</td><td><input type="checkbox" name="a${i}" ${t.activo?'checked':''}></td></tr>`).join('')}<tr><td><input type="text" name="tnew" placeholder="+ Nuevo concepto" style="width:100%"></td><td></td><td></td></tr></tbody></table></div>`,
+  fd=>{const names=L.map((t,i)=>(fd['t'+i]||'').trim());if(names.some(n=>!n))return 'Ningún concepto puede quedar sin nombre.';if(new Set(names.map(norm)).size!==names.length)return 'Hay conceptos repetidos.';
     L.forEach((t,i)=>{const nn=names[i];if(nn!==t.nombre){Object.values(S.adel).forEach(a=>{if(a.tipo===t.nombre){a.tipo=nn;saveAdel(a)}});Object.values(S.prest).forEach(l=>{if(l.tipo===t.nombre){l.tipo=nn;savePrest(l)}})}S.tipos[i]={nombre:nn,activo:!!fd['a'+i]}});
-    const nt=(fd.tnew||'').trim();if(nt){if(names.map(norm).includes(norm(nt)))return 'Ese tipo ya existe.';S.tipos.push({nombre:nt,activo:true})}saveCfg('tipos');toast('Tipos actualizados')},'Guardar',true)}
+    const nt=(fd.tnew||'').trim();if(nt){if(names.map(norm).includes(norm(nt)))return 'Ese concepto ya existe.';S.tipos.push({nombre:nt,activo:true})}saveCfg('tipos');toast('Conceptos actualizados')},'Guardar',true)}
 /** Desplegable: habilitadas + inhabilitadas del ABM (nunca inactivas). */
 const dlE=()=>`<datalist id="dlE">${S.empresas.map(e=>`<option value="${esc(e.nombre)}">${e.inhabilitada?' (inhabilitada)':''}</option>`).join('')}</datalist>`;
 
 /* ================= 2 · PRESTAMOS CON ACTUALIZACION (horas) ================= */
 function loanForm(l,pre){
-  if(l&&loanEstado(l)==='Finalizado'){toast('Préstamo finalizado: no se puede editar');loanHist(l);return}
+  if(l&&loanEstado(l)==='Finalizado'){toast('Descuento finalizado: no se puede editar');loanHist(l);return}
   const st0=l?loanEstado(l):'Activo';
   const d=l||{fecha:(pre&&pre.fecha)||today(),empresa:(pre&&pre.empresa)||'',tipo:'',concepto:'',totalHs:'',cuotaHs:35,estado:'Activo'};const ac=l?loanAcum(l):0;
   const hsMin=l?(+l.totalHs||0):0;
   const hsLockedInit=!!l&&st0==='Activo';
-  modal(l?'Editar préstamo · con actualización':'Registrar préstamo',
+  modal(l?'Editar descuento · con actualización':'Registrar descuento',
    (l?'':conActFld(true))+fld('Fecha de solicitud',`<input type="date" name="fecha" required value="${d.fecha}" data-lc="1" ${ac?'disabled':''}>`)+fld('Estado',`<select name="estado" data-le="1"><option value="Activo" ${st0==='Activo'?'selected':''}>Activo</option><option value="Refinanciado" ${st0==='Refinanciado'?'selected':''}>Refinanciado</option></select><div class="hint">En <b>Activo</b> las horas quedan fijas. En <b>Refinanciado</b> podés aumentarlas (nunca bajar). Finalizado se asigna solo al completar las horas.</div>`)+
    fld('Empresa de transporte',`<input type="text" name="empresa" list="dlE" required value="${esc(d.empresa)}" data-lc="1" ${ac?'disabled':''}>${dlE()}`,1)+
-   fld('Tipo',`<select name="tipo" data-tipo="1"><option value="">— Sin tipo —</option>${[...new Set(tiposAct().concat(d.tipo?[d.tipo]:[]))].map(t=>`<option ${t===d.tipo?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Nuevo tipo…</option></select><input type="text" name="tipoNuevo" placeholder="Nombre del nuevo tipo" style="display:none;width:100%;margin-top:6px">`,1)+
+   fld('Concepto',`<select name="tipo" data-tipo="1"><option value="">— Sin concepto —</option>${[...new Set(tiposAct().concat(d.tipo?[d.tipo]:[]))].map(t=>`<option ${t===d.tipo?'selected':''}>${esc(t)}</option>`).join('')}<option value="__new">+ Nuevo concepto…</option></select><input type="text" name="tipoNuevo" placeholder="Nombre del nuevo concepto" style="display:none;width:100%;margin-top:6px">`,1)+
    fld('Descripción',`<input type="text" name="concepto" required value="${esc(d.concepto)}" placeholder="Ej.: Partner – compra de camioneta">`,1)+
    fld('Horas solicitadas',`<input type="number" name="horas" step="0.5" min="${l?hsMin||0.5:0.5}" required value="${d.totalHs?Math.round(d.totalHs*100)/100:''}" data-lc="1" ${hsLockedInit?'readonly style="opacity:.65;cursor:not-allowed"':''}>`)+fld('Cuota por quincena (horas)',`<input type="number" name="cuotaHs" step="0.5" min="0" required value="${d.cuotaHs?Math.round(d.cuotaHs*100)/100:''}" data-lc="1">`)+
    `<div class="full" id="lcalc"></div>`,
    fd=>{const emp=l&&ac?l.empresa:fd.empresa;const e=EI()[norm(emp)];if(!e)return 'Solo se permiten empresas habilitadas o inhabilitadas del ABM (no inactivas).';
-     if(l&&loanEstado(l)==='Finalizado')return 'Préstamo finalizado: no se puede editar.';
+     if(l&&loanEstado(l)==='Finalizado')return 'Descuento finalizado: no se puede editar.';
      const est=fd.estado==='Refinanciado'?'Refinanciado':'Activo';
-     if(fd.tipo==='__new'){const nt=(fd.tipoNuevo||'').trim();if(!nt)return 'Escribí el nombre del nuevo tipo.';if(!S.tipos.some(t=>norm(t.nombre)===norm(nt))){S.tipos.push({nombre:nt,activo:true});saveCfg('tipos')}fd.tipo=S.tipos.find(t=>norm(t.nombre)===norm(nt)).nombre}
+     if(fd.tipo==='__new'){const nt=(fd.tipoNuevo||'').trim();if(!nt)return 'Escribí el nombre del nuevo concepto.';if(!S.tipos.some(t=>norm(t.nombre)===norm(nt))){S.tipos.push({nombre:nt,activo:true});saveCfg('tipos')}fd.tipo=S.tipos.find(t=>norm(t.nombre)===norm(nt)).nombre}
      const fecha=l&&ac?l.fecha:fd.fecha;
      let hs;
      if(!l)hs=+fd.horas;
@@ -869,7 +869,7 @@ function loanForm(l,pre){
      }
      const vs=l&&ac?l.vhSol:valorHora(e.division,fecha);if(!vs)return 'La división de la empresa no tiene valor hora a esa fecha.';if(!(hs>0))return 'Indicá las horas solicitadas.';
      const rec={fecha,empresa:e.nombre,tipo:fd.tipo||'',concepto:fd.concepto.trim(),desc:'',totalHs:hs,vhSol:vs,monto:hs*vs,cuotaHs:+fd.cuotaHs,estado:est};
-     if(l){Object.assign(l,rec);savePrest(l)}else{const x={id:uid('L'),acum0:0,...rec};S.prest[x.id]=x;savePrest(x)}rebuild();toast('Préstamo guardado')},'Guardar');
+     if(l){Object.assign(l,rec);savePrest(l)}else{const x={id:uid('L'),acum0:0,...rec};S.prest[x.id]=x;savePrest(x)}rebuild();toast('Descuento guardado')},'Guardar');
   const F=$liq('mform');
   const syncHsLock=()=>{
     if(!l||!F.horas)return;
@@ -1005,7 +1005,7 @@ function vLiq(){
    <div class="cb"><div class="status">
     <div class="it">${fc?'<span class="chip g">✓</span>':'<span class="chip r">✗</span>'} Facturación: ${fc?`${fc} empresas`:'sin cargar'} ${fc||hist?'':'<a class="lnk" data-a="mod" data-k="fact">cargar</a>'}</div>
     <div class="it">${hist||nfC?'<span class="chip g">✓</span>':'<span class="chip w">!</span>'} Nafta: ${hist?'histórico':nfC?`${fn(nfC)} cargas pendientes (fecha de carga ≤ este período)${nfAnt?` · ${nfAnt} de quincenas anteriores`:''}`:'sin cargas pendientes (se puede liquidar igual)'} ${hist?'':'<a class="lnk" data-a="mod" data-k="nafta">subir</a>'}</div>
-    <div class="it"><span class="chip b">i</span> Adelantos (incluye talleres) y préstamos: se traen los pendientes al ${fD(pEnd(p))}</div>
+    <div class="it"><span class="chip b">i</span> Adelantos (incluye talleres) y descuentos: se traen los pendientes al ${fD(pEnd(p))}</div>
     <div class="it"><span class="chip ${cl.length===list.length&&list.length?'g':'w'}">${cl.length}/${list.length}</span> empresas liquidadas</div></div>
     ${hist?'<div class="alert info" style="margin:0">Período histórico importado del Excel: solo consulta.</div>':fc?'':`<div class="alert" style="margin:0">Este período <b>no tiene facturación cargada</b>. Las empresas <b>sin movimiento</b> aparecen igual y se pueden cerrar en <b>$0</b>. Las que solo tienen descuentos quedan en saldo negativo y se cierran desde el detalle. Cargá la sábana en <a class="lnk" data-a="mod" data-k="fact">Facturación</a> si corresponde.</div>`}
     ${sinDueno.length?`<div class="alert err" style="margin:8px 0 0">Nafta sin empresa asignada (no se descuenta): ${sinDueno.map(n=>`${esc(n.patente)} ${fm(n.importe)}`).join(', ')}</div>`:''}
@@ -1016,7 +1016,7 @@ function vLiq(){
    <button class="lnk" data-a="selOk">Seleccionar todas las pendientes (${pend.filter(r=>r.saldo>=0).length})</button>${sel.length?'<button class="lnk" data-a="selNone">Quitar selección</button>':''}<div class="sp"></div>
    <button class="btn" data-a="openDet" ${sel.length===1?'':'disabled'} title="Para revisar y decidir qué conceptos incluir">Revisar en detalle</button>
    <button class="btn green" data-a="massClose" ${sel.length?'':'disabled'}>✓ Cerrar ${sel.length||''} liquidación${sel.length===1?'':'es'} sin revisar</button></div></div>`}
-  <div class="tw"><table><thead><tr><th style="width:34px">${hist?'':`<input type="checkbox" data-a="selAll" data-ch="1" ${pend.filter(r=>r.saldo>=0).length&&sel.length===pend.filter(r=>r.saldo>=0).length?'checked':''}>`}</th><th>Empresa de transporte</th><th class="n">Facturación</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Préstamos</th><th class="n">Saldo liquidación</th><th>Estado</th><th></th></tr></thead><tbody>
+  <div class="tw"><table><thead><tr><th style="width:34px">${hist?'':`<input type="checkbox" data-a="selAll" data-ch="1" ${pend.filter(r=>r.saldo>=0).length&&sel.length===pend.filter(r=>r.saldo>=0).length?'checked':''}>`}</th><th>Empresa de transporte</th><th class="n">Facturación</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Descuentos</th><th class="n">Saldo liquidación</th><th>Estado</th><th></th></tr></thead><tbody>
   ${shown.map(r=>`<tr class="${r.closed?'closed':UI.sel.has(r.k)?'sel':''}"><td>${r.closed?'':r.saldo<0?`<input type="checkbox" disabled title="Saldo negativo: se cierra desde el detalle">`:`<input type="checkbox" ${UI.sel.has(r.k)?'checked':''} data-a="selRow" data-k="${esc(r.k)}" data-ch="1">`}</td>
    <td class="name"><a class="lnk" style="color:#fff;font-weight:600;font-size:13px" data-a="det" data-k="${esc(r.k)}">${esc(r.empresa)}</a><div class="subt">${esc((EI()[r.k]||{}).division||'—')}${r.vh?' · '+fn(r.horas,1)+' hs':''}${esCero(r)?' · sin movimiento':''}</div></td><td class="n">${fmz(r.fact)}</td><td class="n ded">${fmz(r.naftaT)}</td><td class="n ded">${fmz(r.adelT)}</td><td class="n ded">${fmz(r.prestT)}</td>
    <td class="n ${r.saldo<0?'neg':''}"><b>${fm(r.saldo)}</b></td>
@@ -1042,10 +1042,10 @@ function vDet(){
   <div class="grid2"><div>
    ${sec('Facturación',r.fact,tb([['Tipo'],['Concepto / archivo'],['Viajes','n'],['Horas','n'],['Importe','n']],r.factRows.map(f=>`<tr><td>${f.manual?'<span class="chip b">Adicional</span>':'Rukas'}</td><td>${f.manual?esc(f.concepto||'—'):esc(f.archivo||f.origen||'')}</td><td class="n">${f.manual?'—':fn(f.viajes)}</td><td class="n">${f.manual?'—':(r.vh?fn(f.importe/r.vh,1):'—')}</td><td class="n">${fm(f.importe)}</td></tr>`),'Sin facturación en el período.'),'')}
    ${sec('Nafta',r.naftaT,tb([['',''],['Patente'],['Tipo'],['Quincena carga'],['Cargas','n'],['Litros','n'],['Importe','n']],r.nafta.map(n=>`<tr class="${ro||n.inc?'':'off'}"><td>${cb('exN',n.key||'',n.inc)}</td><td>${esc(n.patente)}</td><td><span class="chip ${n.tipo==='GNC'?'b':''}">${n.tipo}</span></td><td class="small">${(n.periodos||[]).map(x=>pLabel(x)+(x<p?' <span class="chip r">anterior</span>':'')).join(', ')||'—'}</td><td class="n">${n.cargas}</td><td class="n">${fn(n.litros,1)}</td><td class="n">${fm(n.importe)}</td></tr>`),'Sin consumos pendientes.'))}
-   ${sec('Préstamos',r.prestT,tb([['',''],['Concepto'],['Horas','n'],['Valor hora','n'],['Importe','n'],['Avance','n']],r.prest.map(x=>`<tr class="${ro||x.inc?'':'off'}"><td>${cb('exL',x.id,x.inc)}</td><td>${esc(x.concepto)}</td><td class="n">${ro?fn(x.horas,2):`<input class="sm" type="number" step="0.5" min="0" value="${x.horas}" data-a="hsL" data-id="${x.id}" data-ch="1">`}</td><td class="n">${fm(x.vh)}</td><td class="n">${fm(x.importe)}</td><td class="n">${fn(ro?x.acumDespues||0:x.acum+(x.inc?x.horas:0),1)} / ${fn(x.total,1)}</td></tr>`),'Sin préstamos vigentes.'))}
+   ${sec('Descuentos',r.prestT,tb([['',''],['Descripción'],['Horas','n'],['Valor hora','n'],['Importe','n'],['Avance','n']],r.prest.map(x=>`<tr class="${ro||x.inc?'':'off'}"><td>${cb('exL',x.id,x.inc)}</td><td>${esc(x.concepto)}</td><td class="n">${ro?fn(x.horas,2):`<input class="sm" type="number" step="0.5" min="0" value="${x.horas}" data-a="hsL" data-id="${x.id}" data-ch="1">`}</td><td class="n">${fm(x.vh)}</td><td class="n">${fm(x.importe)}</td><td class="n">${fn(ro?x.acumDespues||0:x.acum+(x.inc?x.horas:0),1)} / ${fn(x.total,1)}</td></tr>`),'Sin descuentos vigentes.'))}
   </div><div>
-   ${sec('Adelantos',r.adelT,tb([['',''],['Fecha'],['Tipo'],['Descripción'],['Cuota'],['Importe','n']],r.adel.map(a=>`<tr class="${ro||a.inc?'':'off'}"><td>${cb('exA',a.key||'',a.inc)}</td><td>${fD(a.fecha)}</td><td><span class="chip">${esc(a.tipo)}</span></td><td>${esc(a.desc)}</td><td class="small">${a.n}/${a.de} · ${pLabel(a.periodo)}${a.periodo<p?' <span class="chip r">vencida</span>':''}</td><td class="n">${fm(a.importe)}</td></tr>`),'Sin cuotas pendientes.'))}
-   <div class="tot"><span>Facturación</span><span>${fm(r.fact)}</span><span>Nafta</span><span class="ded">− ${fm(r.naftaT)}</span><span>Adelantos</span><span class="ded">− ${fm(r.adelT)}</span><span>Préstamos</span><span class="ded">− ${fm(r.prestT)}</span><span class="big">Saldo liquidación</span><span class="big ${r.saldo<0?'neg':'pos'}">${fm(r.saldo)}</span>${ro&&c.saldoConvertido>0?`<span class="mut small">Bruto ${fm(c.saldoBruto||0)} → adelanto ${fm(c.saldoConvertido)}</span><span class="pos">$ 0</span>`:''}</div>
+   ${sec('Adelantos',r.adelT,tb([['',''],['Fecha'],['Concepto'],['Descripción'],['Cuota'],['Importe','n']],r.adel.map(a=>`<tr class="${ro||a.inc?'':'off'}"><td>${cb('exA',a.key||'',a.inc)}</td><td>${fD(a.fecha)}</td><td><span class="chip">${esc(a.tipo)}</span></td><td>${esc(a.desc)}</td><td class="small">${a.n}/${a.de} · ${pLabel(a.periodo)}${a.periodo<p?' <span class="chip r">vencida</span>':''}</td><td class="n">${fm(a.importe)}</td></tr>`),'Sin cuotas pendientes.'))}
+   <div class="tot"><span>Facturación</span><span>${fm(r.fact)}</span><span>Nafta</span><span class="ded">− ${fm(r.naftaT)}</span><span>Adelantos</span><span class="ded">− ${fm(r.adelT)}</span><span>Descuentos</span><span class="ded">− ${fm(r.prestT)}</span><span class="big">Saldo liquidación</span><span class="big ${r.saldo<0?'neg':'pos'}">${fm(r.saldo)}</span>${ro&&c.saldoConvertido>0?`<span class="mut small">Bruto ${fm(c.saldoBruto||0)} → adelanto ${fm(c.saldoConvertido)}</span><span class="pos">$ 0</span>`:''}</div>
    ${r.saldo<0&&!ro?`<div class="alert err" style="margin-top:12px">Saldo negativo: no se puede cerrar así. Podés <b>destildar</b> conceptos (pasan al período siguiente) o <b>convertir el saldo en un adelanto</b> y cerrar en $0.</div>`:''}
    ${ro?`<div class="paybox" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div><label>Transferencia</label><b>${c.pagado||c.modo==='historico'?fm(c.tr):'—'}</b></div><div><label>Efectivo</label><b>${c.pagado||c.modo==='historico'?fm(c.ef):'—'}</b></div><div><label>Pago</label>${r.saldo<=0?'Sin pago':c.pagado?'Pagada '+fD(c.fechaPago):'Pendiente'}</div><div>${c.modo!=='historico'&&r.saldo>0?`<button class="btn sm" data-a="toPago" data-k="${esc(p+'|'+k)}">${c.pagado?'Ver en Pago':'Registrar pago →'}</button>`:''}</div></div>`:''}
    <div class="stepfoot">${ro?(c.modo==='historico'?'<span class="mut small">Liquidación histórica (Excel): solo lectura.</span>':`<span class="mut small">Cerrada el ${fD(c.cerrada)} (${c.modo})${c.saldoConvertido>0?` · convertido a adelanto ${fm(c.saldoConvertido)}`:''}.</span>${c.pagado?'<span class="mut small">Para reabrir, anulá primero el pago.</span>':'<button class="btn warn" data-a="reopenEmp">Reabrir</button>'}`)
@@ -1101,9 +1101,9 @@ function vPanel(){
   const recs=Object.values(D.rec);const ps=[...new Set(recs.map(r=>r.periodo))].sort().reverse();
   if(!UI.panelP||!ps.includes(UI.panelP))UI.panelP=ps[0];
   const head=`<div class="toolbar"><button class="pill ${UI.panelMode==='per'?'on':''}" data-a="panelMode" data-k="per">Por período</button><button class="pill ${UI.panelMode==='emp'?'on':''}" data-a="panelMode" data-k="emp">Por empresa</button><div class="sp"></div>`;
-  const cols=`<th class="n">Viajes</th><th class="n">Horas</th><th class="n">Facturación</th><th class="n">GNC</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Préstamos</th><th class="n">Saldo</th><th class="n">Efectivo</th><th class="n">Transf.</th><th>Estado</th><th></th>`;
+  const cols=`<th class="n">Viajes</th><th class="n">Horas</th><th class="n">Facturación</th><th class="n">GNC</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Descuentos</th><th class="n">Saldo</th><th class="n">Efectivo</th><th class="n">Transf.</th><th>Estado</th><th></th>`;
   const cells=r=>`<td class="n">${fn(r.viajes)}</td><td class="n">${r.vh?fn(r.horas,1):'—'}</td><td class="n">${fmz(r.fact)}</td><td class="n ded">${fmz(r.gnc)}</td><td class="n ded">${fmz(r.naf)}</td><td class="n ded">${fmz(r.adelT)}</td><td class="n ded">${fmz(r.prestT)}</td><td class="n ${r.saldo<0?'neg':''}"><b>${fm(r.saldo)}</b></td><td class="n">${fmz(r.ef)}</td><td class="n">${fmz(r.tr)}</td><td>${estadoPago(r)}</td><td><button class="lnk" data-a="open" data-k="${esc(r.k)}" data-p="${r.periodo}">Detalle</button></td>`;
-  const kp=L=>`<div class="kpis"><div class="kpi"><div class="l">Facturación</div><div class="v">${fm(sum(L,'fact'))}</div><div class="s">${fn(sum(L,'viajes'))} viajes · ${fn(sum(L,'horas'))} hs</div></div><div class="kpi"><div class="l">Combustible</div><div class="v ded">${fm(sum(L,'naftaT'))}</div><div class="s">GNC ${fm(sum(L,'gnc'))} · Nafta ${fm(sum(L,'naf'))}</div></div><div class="kpi"><div class="l">Adelantos</div><div class="v ded">${fm(sum(L,'adelT'))}</div></div><div class="kpi"><div class="l">Préstamos</div><div class="v ded">${fm(sum(L,'prestT'))}</div></div><div class="kpi"><div class="l">Pagos</div><div class="v pos">${fm(sum(L,r=>r.ef+r.tr))}</div><div class="s">Ef. ${fm(sum(L,'ef'))} · Transf. ${fm(sum(L,'tr'))}</div></div></div>`;
+  const kp=L=>`<div class="kpis"><div class="kpi"><div class="l">Facturación</div><div class="v">${fm(sum(L,'fact'))}</div><div class="s">${fn(sum(L,'viajes'))} viajes · ${fn(sum(L,'horas'))} hs</div></div><div class="kpi"><div class="l">Combustible</div><div class="v ded">${fm(sum(L,'naftaT'))}</div><div class="s">GNC ${fm(sum(L,'gnc'))} · Nafta ${fm(sum(L,'naf'))}</div></div><div class="kpi"><div class="l">Adelantos</div><div class="v ded">${fm(sum(L,'adelT'))}</div></div><div class="kpi"><div class="l">Descuentos</div><div class="v ded">${fm(sum(L,'prestT'))}</div></div><div class="kpi"><div class="l">Pagos</div><div class="v pos">${fm(sum(L,r=>r.ef+r.tr))}</div><div class="s">Ef. ${fm(sum(L,'ef'))} · Transf. ${fm(sum(L,'tr'))}</div></div></div>`;
   if(UI.panelMode==='emp'){const e=UI.panelE||S.empresas[0].nombre,k=norm(e);const L=recs.filter(r=>r.k===k).sort((a,b)=>b.periodo.localeCompare(a.periodo));
     return head+`<select data-a="panelE" data-ch="1" style="min-width:280px">${S.empresas.map(x=>`<option ${x.nombre===e?'selected':''}>${esc(x.nombre)}</option>`).join('')}</select><button class="btn" data-a="export">⤓ Excel</button></div>${kp(L)}
     <div class="tw"><table><thead><tr><th>Período</th>${cols}</tr></thead><tbody>${L.map(r=>`<tr><td class="name">${pLabel(r.periodo)}</td>${cells(r)}</tr>`).join('')||'<tr><td colspan="14" class="empty">Sin liquidaciones cerradas.</td></tr>'}</tbody></table></div>`}
@@ -1119,8 +1119,8 @@ function renderDrawer(){
   Dw.innerHTML=`<div class="dh"><div><h2>${esc(r.empresa)}</h2><div class="subt">${pLabel(p)} · Valor hora ${r.vh?fm(r.vh):'—'} · ${estadoPago(r)}</div></div><button class="x" data-a="closeDrawer">×</button></div><div class="db">
    <div class="sec"><div class="sh">Facturación <span>${fm(r.fact)}</span></div>${tb([['Tipo'],['Concepto / archivo'],['Viajes','n'],['Importe','n']],r.factRows.map(f=>`<tr><td>${f.manual?'Adicional':'Rukas'}</td><td>${f.manual?esc(f.concepto||'—'):esc(f.archivo||'')}</td><td class="n">${f.manual?'—':fn(f.viajes)}</td><td class="n">${fm(f.importe)}</td></tr>`))}</div>
    <div class="sec"><div class="sh">Nafta <span class="ded">− ${fm(r.naftaT)}</span></div>${tb([['Patente'],['Tipo'],['Cargas','n'],['Importe','n']],r.nafta.map(n=>`<tr><td>${esc(n.patente)}</td><td>${n.tipo}</td><td class="n">${n.cargas}</td><td class="n">${fm(n.importe)}</td></tr>`))}</div>
-   <div class="sec"><div class="sh">Adelantos <span class="ded">− ${fm(r.adelT)}</span></div>${tb([['Fecha'],['Tipo'],['Descripción'],['Cuota'],['Importe','n']],r.adel.map(a=>`<tr><td>${fD(a.fecha)}</td><td>${esc(a.tipo)}</td><td>${esc(a.desc)}</td><td>${a.n}/${a.de}</td><td class="n">${fm(a.importe)}</td></tr>`))}</div>
-   <div class="sec"><div class="sh">Préstamos <span class="ded">− ${fm(r.prestT)}</span></div>${tb([['Concepto'],['Horas','n'],['Valor hora','n'],['Importe','n']],r.prest.map(x=>`<tr><td>${esc(x.concepto)}</td><td class="n">${fn(x.horas,2)}</td><td class="n">${fm(x.vh)}</td><td class="n">${fm(x.importe)}</td></tr>`))}</div>
+   <div class="sec"><div class="sh">Adelantos <span class="ded">− ${fm(r.adelT)}</span></div>${tb([['Fecha'],['Concepto'],['Descripción'],['Cuota'],['Importe','n']],r.adel.map(a=>`<tr><td>${fD(a.fecha)}</td><td>${esc(a.tipo)}</td><td>${esc(a.desc)}</td><td>${a.n}/${a.de}</td><td class="n">${fm(a.importe)}</td></tr>`))}</div>
+   <div class="sec"><div class="sh">Descuentos <span class="ded">− ${fm(r.prestT)}</span></div>${tb([['Descripción'],['Horas','n'],['Valor hora','n'],['Importe','n']],r.prest.map(x=>`<tr><td>${esc(x.concepto)}</td><td class="n">${fn(x.horas,2)}</td><td class="n">${fm(x.vh)}</td><td class="n">${fm(x.importe)}</td></tr>`))}</div>
    <div class="tot"><span class="big">Saldo</span><span class="big ${r.saldo<0?'neg':'pos'}">${fm(r.saldo)}</span><span>Efectivo</span><span>${fm(r.ef)}</span><span>Transferencia</span><span>${fm(r.tr)}</span></div></div>`;
   Dw.classList.add('on');document.getElementById('ov').classList.add('on')}
 function closeDrawer(){UI.drawer=null;document.getElementById('drawer').classList.remove('on');document.getElementById('ov').classList.remove('on')}
@@ -1387,7 +1387,7 @@ async function downloadXlsx(fname,sheets){
   try{if(DL)await DL.save({filename:fname,data:blob});else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}toast('Excel exportado')}catch(e){if(e&&e.code!=='declined')toast('No se pudo descargar ('+(e.code||'error')+')')}
 }
 function exportLiqRows(L,p){
-  return L.map(r=>({'Empresa':r.empresa,'Período':pLabel(r.periodo||p),'Estado':r.closed===false?'Pendiente':(r.pagado?'Pagada':'Liquidada'),'Viajes':r.viajes||0,'Horas':Math.round((r.horas||0)*10)/10,'Facturación':Math.round(r.fact||0),'Nafta':Math.round(r.naftaT||0),'GNC':Math.round(r.gnc||0),'Nafta $':Math.round(r.naf||0),'Adelantos':Math.round(r.adelT||0),'Préstamos':Math.round(r.prestT||0),'Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||0),'Pagado':r.pagado?'Sí':'No'}));
+  return L.map(r=>({'Empresa':r.empresa,'Período':pLabel(r.periodo||p),'Estado':r.closed===false?'Pendiente':(r.pagado?'Pagada':'Liquidada'),'Viajes':r.viajes||0,'Horas':Math.round((r.horas||0)*10)/10,'Facturación':Math.round(r.fact||0),'Nafta':Math.round(r.naftaT||0),'GNC':Math.round(r.gnc||0),'Nafta $':Math.round(r.naf||0),'Adelantos':Math.round(r.adelT||0),'Descuentos':Math.round(r.prestT||0),'Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||0),'Pagado':r.pagado?'Sí':'No'}));
 }
 async function exportP(p){
   const L=UI.mod==='liq'?preview(p).list:Object.values(D.rec).filter(r=>r.periodo===p);
@@ -1406,11 +1406,11 @@ async function exportCurrent(arg){
   }
   if(mod==='prest'){
     const k=['sin','con'].includes(UI.prestK)?UI.prestK:'all';
-    const out=prestFilter(prestRows(k)).map(x=>{const con=x.kind==='con',r1=v=>Math.round(v*10)/10;return {'Fecha':x.fecha,'VH solicitud':con?Math.round(x.vhSol):'','Empresa':x.empresa,'Tipo':x.tipo,'Descripción':x.desc,'Con actualización':con?'Sí':'No',
+    const out=prestFilter(prestRows(k)).map(x=>{const con=x.kind==='con',r1=v=>Math.round(v*10)/10;return {'Fecha':x.fecha,'VH solicitud':con?Math.round(x.vhSol):'','Empresa':x.empresa,'Concepto':x.tipo,'Descripción':x.desc,'Con actualización':con?'Sí':'No',
       'Monto':Math.round(x.monto),'Horas solicitadas':con?r1(x.hs):'','Valor hora actual':con?Math.round(x.vh):'','Cuota actual':con?r1(x.cuota)+' hs':Math.round(x.cuota),'Cuota actual $':Math.round(con?x.cuota*x.vh:x.cuota),
       'Pagado':con?r1(x.pag)+' hs':Math.round(x.pag),'Total':con?r1(x.tot)+' hs':Math.round(x.tot),'Avance %':Math.round(prestPct(x)),'Saldo':con?r1(x.saldo)+' hs':Math.round(x.saldo),'Saldo $ actual':Math.round(x.saldoHoy),
       'Cuotas pendientes':con?'':x.nPend+'/'+x.nTot,'Estado':x.st,'Patente':x.patente}});
-    await downloadXlsx('Prestamos.xlsx',[{name:'Préstamos',rows:out}]);return;
+    await downloadXlsx('Descuentos.xlsx',[{name:'Descuentos',rows:out}]);return;
   }
   if(mod==='fact'){
     const p=UI.factP,rows=(S.fact[p]||[]).map(f=>{const k=norm(f.empresa),vh=vhEmp(k,pStart(p));return {...f,vh,horas:!f.manual&&vh?f.importe/vh:0,liq:!!closedRec(p,k)}}).sort((a,b)=>a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'})||(!!a.manual)-(!!b.manual));
@@ -1474,9 +1474,9 @@ document.addEventListener('click',e=>{
     case 'delAdel':confirmBox('Eliminar adelanto','¿Eliminar este adelanto?',()=>{const x=S.adel[id];x.deleted=true;saveAdel(x)},'Eliminar');break;
     case 'adelF':UI.adelF=k;render();break;
     case 'newLoan':loanForm();break;
-    case 'newPrest':try{UI.prestK==='con'?loanForm():adelForm()}catch(err){console.error(err);toast('No se pudo abrir el alta de préstamo')}break;
+    case 'newPrest':try{UI.prestK==='con'?loanForm():adelForm()}catch(err){console.error(err);toast('No se pudo abrir el alta de descuento')}break;
     case 'prestK':UI.prestK=k;UI.search='';render();break;
-    case 'editLoan':{const L=S.prest[id];if(!L)break;if(loanEstado(L)==='Finalizado'){toast('Préstamo finalizado: no se puede editar');loanHist(L);break}loanForm(L);break}
+    case 'editLoan':{const L=S.prest[id];if(!L)break;if(loanEstado(L)==='Finalizado'){toast('Descuento finalizado: no se puede editar');loanHist(L);break}loanForm(L);break}
     case 'histLoan':loanHist(S.prest[id]);break;
     case 'prestF':UI.prestF=k;render();break;
     case 'pick':pickKind=el.dataset.kind;const fi=document.getElementById('fileIn');fi.value='';fi.click();break;
@@ -1507,10 +1507,10 @@ document.addEventListener('click',e=>{
     case 'selNone':UI.sel=new Set();render();break;
     case 'closeOne':{const p=UI.p,key=p+'|'+UI.det,r=calcEmp(p,UI.det,UI.ov[key]);
       if(r.saldo<-0.5){toast('No se puede cerrar en negativo: convertí el saldo en adelanto o destildá conceptos');break}
-      confirmBox('Cerrar liquidación · '+esc(r.empresa),`Saldo <b>${fm(r.saldo)}</b>. El pago se registra después en el módulo Pago.<br>Se descuentan ${r.nafta.filter(x=>x.inc).length} grupo(s) de nafta, ${r.adel.filter(x=>x.inc).length} cuota(s) de adelantos y ${r.prest.filter(x=>x.inc).length} cuota(s) de préstamos. Lo destildado queda pendiente.`,()=>{if(!closeEmp(p,UI.det,UI.ov[key],'individual'))return;UI.sel.delete(UI.det);toast('Liquidación cerrada')},'Cerrar liquidación');break}
+      confirmBox('Cerrar liquidación · '+esc(r.empresa),`Saldo <b>${fm(r.saldo)}</b>. El pago se registra después en el módulo Pago.<br>Se descuentan ${r.nafta.filter(x=>x.inc).length} grupo(s) de nafta, ${r.adel.filter(x=>x.inc).length} cuota(s) de adelantos y ${r.prest.filter(x=>x.inc).length} cuota(s) de descuentos. Lo destildado queda pendiente.`,()=>{if(!closeEmp(p,UI.det,UI.ov[key],'individual'))return;UI.sel.delete(UI.det);toast('Liquidación cerrada')},'Cerrar liquidación');break}
     case 'convertNeg':formConvertirNegativo();break;
     case 'reopenEmp':{const c=closedRec(UI.p,UI.det);if(!c)break;if(c.pagado){toast('Anulá el pago antes de reabrir');break}
-      confirmBox('Reabrir liquidación · '+esc(c.empresa),`Las cuotas de adelantos, órdenes de taller y horas de préstamos vuelven a quedar pendientes.${c.saldoConvertido>0?' Si el adelanto generado por la conversión no se debitó, también se elimina.':''}`,()=>{
+      confirmBox('Reabrir liquidación · '+esc(c.empresa),`Las cuotas de adelantos, órdenes de taller y horas de descuentos vuelven a quedar pendientes.${c.saldoConvertido>0?' Si el adelanto generado por la conversión no se debitó, también se elimina.':''}`,()=>{
         if(c.adelantoConvertidoId){const a=S.adel[c.adelantoConvertidoId];if(a&&a.cuotas.every(q=>!D.cuotaLiq[a.id+'#'+q.n])){delete S.adel[a.id];persist('adel/'+a.id,null)}}
         delete S.liq[UI.p+'|'+UI.det];delLiq(c);toast('Liquidación reabierta')},'Reabrir');break}
     case 'toggleVhList':UI.vhList=!UI.vhList;render();break;

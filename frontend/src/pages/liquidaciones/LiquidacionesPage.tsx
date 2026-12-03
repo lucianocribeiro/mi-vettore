@@ -5,7 +5,7 @@ import { useAuth } from "../../auth/AuthContext";
 /** Slug de URL ↔ clave interna del prototipo (MODS). */
 export const LIQ_MODS = [
   { slug: "valores-hora", mod: "vh", label: "Valores hora" },
-  { slug: "prestamos", mod: "prest", label: "Préstamos" },
+  { slug: "prestamos", mod: "prest", label: "Descuentos" },
   { slug: "nafta", mod: "nafta", label: "Nafta" },
   { slug: "facturacion", mod: "fact", label: "Facturación" },
   { slug: "liquidacion", mod: "liq", label: "Liquidación" },
