@@ -200,6 +200,106 @@ export async function sincronizarInhabilitacionUnidad(
 /** Marca las inhabilitaciones de choferes/unidades que vienen de inhabilitar su empresa. */
 const TIPO_POR_EMPRESA = "POR_EMPRESA";
 
+/** Inhabilitaciones abiertas de choferes/unidades que vienen de inhabilitar la empresa. */
+function dependientesAbiertosDeEmpresa(empresaId: string) {
+  return {
+    cerradaAt: null,
+    tipo: TIPO_POR_EMPRESA,
+    OR: [{ chofer: { empresaId } }, { camioneta: { empresaId } }],
+  };
+}
+
+/** Aplica el estado a los dependientes programados de la empresa (choferes/unidades). */
+export async function aplicarDependientesProgramadosDeEmpresa(
+  db: Db,
+  empresaId: string
+): Promise<void> {
+  const deps = await db.inhabilitacion.findMany({
+    where: { ...dependientesAbiertosDeEmpresa(empresaId), aplicadaAt: null },
+  });
+  for (const d of deps) {
+    if (d.choferId) {
+      await db.chofer.updateMany({
+        where: { id: d.choferId, estado: EstadoChofer.ACTIVO },
+        data: { estado: EstadoChofer.INHABILITADO },
+      });
+    }
+    if (d.camionetaId) {
+      await db.camioneta.updateMany({
+        where: { id: d.camionetaId, estado: EstadoCamioneta.OPERATIVA },
+        data: {
+          estado: EstadoCamioneta.FUERA_SERVICIO,
+          estadoDesde: d.desde,
+          estadoHasta: d.hasta,
+        },
+      });
+    }
+    await db.inhabilitacion.update({
+      where: { id: d.id },
+      data: { aplicadaAt: new Date() },
+    });
+  }
+}
+
+/** Al editar la inhabilitación de una empresa: los dependientes siguen sus fechas y estado. */
+export async function sincronizarDependientesDeEmpresa(
+  db: Db,
+  empresaId: string,
+  inh: { desde: Date; hasta: Date | null; motivo: string; aplicadaAt: Date | null }
+): Promise<void> {
+  const where = dependientesAbiertosDeEmpresa(empresaId);
+  await db.inhabilitacion.updateMany({
+    where,
+    data: {
+      desde: inh.desde,
+      hasta: inh.hasta,
+      motivo: `Empresa inhabilitada: ${inh.motivo}`,
+    },
+  });
+  await db.empresaTransporte.update({
+    where: { id: empresaId },
+    data: { inhabilitada: !!inh.aplicadaAt, ...(inh.aplicadaAt ? { activo: true } : {}) },
+  });
+  if (inh.aplicadaAt) {
+    await aplicarDependientesProgramadosDeEmpresa(db, empresaId);
+    const deps = await db.inhabilitacion.findMany({
+      where,
+      select: { camionetaId: true },
+    });
+    await db.camioneta.updateMany({
+      where: {
+        id: { in: deps.flatMap((d) => (d.camionetaId ? [d.camionetaId] : [])) },
+        estado: EstadoCamioneta.FUERA_SERVICIO,
+      },
+      data: { estadoDesde: inh.desde, estadoHasta: inh.hasta },
+    });
+    return;
+  }
+  // Volvió a programada: deshacer el estado de los dependientes ya aplicados.
+  const aplicados = await db.inhabilitacion.findMany({
+    where: { ...where, aplicadaAt: { not: null } },
+    select: { id: true, choferId: true, camionetaId: true },
+  });
+  await db.chofer.updateMany({
+    where: {
+      id: { in: aplicados.flatMap((a) => (a.choferId ? [a.choferId] : [])) },
+      estado: EstadoChofer.INHABILITADO,
+    },
+    data: { estado: EstadoChofer.ACTIVO },
+  });
+  await db.camioneta.updateMany({
+    where: {
+      id: { in: aplicados.flatMap((a) => (a.camionetaId ? [a.camionetaId] : [])) },
+      estado: EstadoCamioneta.FUERA_SERVICIO,
+    },
+    data: { estado: EstadoCamioneta.OPERATIVA, estadoDesde: null, estadoHasta: null },
+  });
+  await db.inhabilitacion.updateMany({
+    where: { id: { in: aplicados.map((a) => a.id) } },
+    data: { aplicadaAt: null },
+  });
+}
+
 /** Inhabilitar empresa: choferes activos e unidades operativas quedan inhabilitados. */
 export async function inhabilitarDependientesDeEmpresa(
   db: Db,
@@ -308,7 +408,13 @@ export async function procesarInhabilitacionesProgramadas(): Promise<{
   let vencidas = 0;
 
   const pendientes = await prisma.inhabilitacion.findMany({
-    where: { cerradaAt: null, aplicadaAt: null, desde: { lte: hoy } },
+    where: {
+      cerradaAt: null,
+      aplicadaAt: null,
+      desde: { lte: hoy },
+      // Los de una empresa inhabilitada se aplican y vencen junto con la empresa.
+      OR: [{ tipo: null }, { tipo: { not: TIPO_POR_EMPRESA } }],
+    },
   });
 
   for (const i of pendientes) {
@@ -337,39 +443,7 @@ export async function procesarInhabilitacionesProgramadas(): Promise<{
           data: { inhabilitada: true, activo: true },
         });
         // Dependientes POR_EMPRESA ya creados al programar: aplicar estado.
-        const deps = await tx.inhabilitacion.findMany({
-          where: {
-            cerradaAt: null,
-            aplicadaAt: null,
-            tipo: TIPO_POR_EMPRESA,
-            OR: [
-              { chofer: { empresaId: i.empresaId } },
-              { camioneta: { empresaId: i.empresaId } },
-            ],
-          },
-        });
-        for (const d of deps) {
-          if (d.choferId) {
-            await tx.chofer.update({
-              where: { id: d.choferId },
-              data: { estado: EstadoChofer.INHABILITADO },
-            });
-          }
-          if (d.camionetaId) {
-            await tx.camioneta.update({
-              where: { id: d.camionetaId },
-              data: {
-                estado: EstadoCamioneta.FUERA_SERVICIO,
-                estadoDesde: d.desde,
-                estadoHasta: d.hasta,
-              },
-            });
-          }
-          await tx.inhabilitacion.update({
-            where: { id: d.id },
-            data: { aplicadaAt: new Date() },
-          });
-        }
+        await aplicarDependientesProgramadosDeEmpresa(tx, i.empresaId);
       }
       await tx.inhabilitacion.update({
         where: { id: i.id },
@@ -384,6 +458,7 @@ export async function procesarInhabilitacionesProgramadas(): Promise<{
       cerradaAt: null,
       aplicadaAt: { not: null },
       hasta: { not: null, lt: hoy },
+      OR: [{ tipo: null }, { tipo: { not: TIPO_POR_EMPRESA } }],
     },
   });
 

@@ -9,6 +9,7 @@ import {
   hoyDateOnly,
   procesarInhabilitacionesProgramadas,
   runReporteInhabilitadosManana,
+  sincronizarDependientesDeEmpresa,
 } from "../lib/inhabilitaciones.js";
 import { authenticate, authorize, type AuthedRequest } from "../middleware/auth.js";
 
@@ -370,6 +371,20 @@ router.put("/:id", ...ops, async (req: AuthedRequest, res) => {
       const desde = saved.desde;
       const futura = esInhabilitacionFutura(desde);
       const hoy = hoyDateOnly();
+
+      if (saved.empresaId) {
+        // Empresa: su estado y el de sus choferes/unidades siguen las fechas editadas.
+        const aplicadaAt = futura ? null : saved.aplicadaAt ?? new Date();
+        const conEstado = await tx.inhabilitacion.update({
+          where: { id: saved.id },
+          data: { aplicadaAt },
+        });
+        await sincronizarDependientesDeEmpresa(tx, saved.empresaId, conEstado);
+        return tx.inhabilitacion.findUniqueOrThrow({
+          where: { id: saved.id },
+          include: includeInh,
+        });
+      }
 
       if (futura && saved.aplicadaAt) {
         // Pasó a programada: deshacer estado si hace falta.
