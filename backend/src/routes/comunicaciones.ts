@@ -7,7 +7,7 @@ import {
   tipoLabel,
 } from "../lib/comunicaciones.js";
 import { fechasCobertura, formCambiosUrl } from "../lib/comunicaciones-fechas.js";
-import { isSmtpConfigured } from "../lib/mailer.js";
+import { smtpConfigurado } from "../lib/mailer.js";
 import {
   enviarDocumentacion,
   enviarMailingGeneral,
@@ -103,7 +103,7 @@ router.get("/meta", authenticate, async (req: AuthedRequest, res) => {
   const cob = fechasCobertura();
   res.json({
     flujo: FLUJO,
-    smtpConfigurado: isSmtpConfigured(),
+    smtpConfigurado: await smtpConfigurado(),
     formCambiosUrl: formCambiosUrl(),
     coberturaHoy: cob,
     cronEnabled: process.env.COMUNICACIONES_CRON_ENABLED !== "false",

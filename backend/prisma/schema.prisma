@@ -936,3 +936,17 @@ model RegistroMantenimiento {
 
   @@index([camionetaId, fecha])
 }
+
+/// Casilla SMTP para enviar mails desde la app (fila única id=1).
+/// Se carga desde el SQL Editor de Supabase (prisma/SUPABASE_CONFIG_CORREO.sql).
+/// Las variables SMTP_* de entorno, si están, tienen prioridad.
+model ConfigCorreo {
+  id        Int      @id @default(1)
+  host      String
+  puerto    Int      @default(587)
+  usuario   String
+  password  String
+  remitente String?
+  activo    Boolean  @default(true)
+  updatedAt DateTime @default(now()) @updatedAt
+}
