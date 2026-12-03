@@ -731,7 +731,7 @@ function vPrest(){
   <div class="tw"><table class="prest-t"><thead><tr><th>Fecha</th><th>Empresa de transporte</th><th>Concepto</th><th>Descripción</th><th class="n">Monto</th><th class="n">Horas solicitadas</th><th class="n">Valor hora actual</th><th class="n">Cuota actual</th><th class="n">Avance</th><th class="n">Saldo</th><th>Estado</th><th>Patente</th><th></th></tr></thead><tbody>
   ${R.slice(0,350).map(prestRow).join('')||'<tr><td colspan="13" class="empty">Sin descuentos.</td></tr>'}
   </tbody></table></div>${R.length>350?`<p class="legend">Mostrando 350 de ${R.length}.</p>`:''}
-  <p class="legend"><b>Sin actualización</b> (monto $): se descuenta en cuotas fijas; la 1ª cuota no puede debitarse más de <b>1 quincena atrás</b> de la fecha de carga. Las órdenes de taller ingresan con concepto "Taller" en 1 cuota. <b>Con actualización</b> (horas): cada quincena se descuenta la cuota en horas × valor hora vigente; el monto en gris es el equivalente a la fecha de solicitud (horas × VH de la solicitud). Estados: <b>Activo</b> (se descuenta), <b>Refinanciado</b> (en horas, no se descuenta), <b>Finalizado</b> (sin saldo).</p>`;
+  <p class="legend"><b>Sin actualización</b> (monto $): se descuenta en cuotas fijas; en gris, el equivalente en horas (monto al valor hora de la carga; cuota y saldo al valor hora vigente); la 1ª cuota no puede debitarse más de <b>1 quincena atrás</b> de la fecha de carga. Las órdenes de taller ingresan con concepto "Taller" en 1 cuota. <b>Con actualización</b> (horas): cada quincena se descuenta la cuota en horas × valor hora vigente; el monto en gris es el equivalente a la fecha de solicitud (horas × VH de la solicitud). Estados: <b>Activo</b> (se descuenta), <b>Refinanciado</b> (en horas, no se descuenta), <b>Finalizado</b> (sin saldo).</p>`;
 }
 /** Filas de la tabla consolidada de descuentos (sin actualización = $, con actualización = horas). */
 function prestRows(k){
@@ -739,7 +739,8 @@ function prestRows(k){
   if(k!=='con')Object.values(S.adel).filter(a=>!a.deleted).forEach(a=>{
     const cs=a.cuotas||[],pc=cs.filter(c=>!cuotaState(a,c)).sort((x,y)=>String(x.periodo||'').localeCompare(String(y.periodo||''))||(+x.n||0)-(+y.n||0));
     const saldo=sum(pc,'importe'),tot=+a.importe||sum(cs,'importe');
-    R.push({kind:'sin',id:a.id,fecha:a.fecha,empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-saldo),tot,saldo,saldoHoy:saldo,nPend:pc.length,nTot:cs.length,active:pc.length>0,st:pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:cs.every(c=>!cuotaState(a,c))})});
+    const kE=norm(a.empresa);
+    R.push({kind:'sin',id:a.id,fecha:a.fecha,vhSol:vhEmp(kE,a.fecha),vh:vhEmp(kE,hoy),empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-saldo),tot,saldo,saldoHoy:saldo,nPend:pc.length,nTot:cs.length,active:pc.length>0,st:pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:cs.every(c=>!cuotaState(a,c))})});
   if(k!=='sin')Object.values(S.prest).filter(l=>!l.deleted).forEach(l=>{
     const vh=vhEmp(norm(l.empresa),hoy),ac=loanAcum(l),tot=+l.totalHs||0,saldo=Math.max(0,tot-ac),st=loanEstado(l);
     R.push({kind:'con',id:l.id,fecha:l.fecha,vhSol:+l.vhSol||0,empresa:l.empresa,tipo:l.tipo||'',desc:l.concepto||'',patente:l.patente||'',monto:tot*(+l.vhSol||0),hs:tot,vh,cuota:Math.min(+l.cuotaHs||0,saldo),pag:ac,tot,saldo,saldoHoy:saldo*vh,active:st!=='Finalizado',st})});
@@ -755,12 +756,14 @@ function prestFilter(R){
 const prestPct=x=>x.tot?Math.min(100,x.pag/x.tot*100):0;
 function prestRow(x){
   const con=x.kind==='con',pct=prestPct(x),no='<span class="mut">—</span>';
+  /** Sin actualización: equivalente en horas (gris) al valor hora indicado. */
+  const enHs=(monto,vh,t)=>vh>0?`<div class="subt" title="${t}">≈ ${fn(monto/vh,1)} hs</div>`:'';
   return `<tr><td>${fD(x.fecha)}${con?`<div class="subt">VH ${fm(x.vhSol)}</div>`:''}</td><td class="name">${esc(x.empresa)}</td><td>${x.tipo?`<span class="chip">${esc(x.tipo)}</span>`:no}</td><td>${esc(x.desc)}</td>
-   <td class="n">${con?`<span class="mut" title="Horas solicitadas × valor hora de la solicitud">${fm(x.monto)}</span><div class="subt">equiv. a la solicitud</div>`:fm(x.monto)}</td>
+   <td class="n">${con?`<span class="mut" title="Horas solicitadas × valor hora de la solicitud">${fm(x.monto)}</span><div class="subt">equiv. a la solicitud</div>`:`${fm(x.monto)}${enHs(x.monto,x.vhSol,'Monto ÷ valor hora a la fecha de carga')}`}</td>
    <td class="n">${con?`<b>${fn(x.hs,1)} hs</b>`:no}</td><td class="n">${con?fm(x.vh):no}</td>
-   <td class="n">${con?`${fn(x.cuota,1)} hs<div class="subt">${fm(x.cuota*x.vh)}</div>`:x.nPend?fm(x.cuota):no}</td>
+   <td class="n">${con?`${fn(x.cuota,1)} hs<div class="subt">${fm(x.cuota*x.vh)}</div>`:x.nPend?`${fm(x.cuota)}${enHs(x.cuota,x.vh,'Cuota ÷ valor hora vigente')}`:no}</td>
    <td class="n" style="white-space:nowrap">${con?`${fn(x.pag,1)} / ${fn(x.tot,1)} hs`:`${fm(x.pag)} / ${fm(x.tot)}`}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div><div class="subt">${fn(pct,0)}%</div></td>
-   <td class="n">${con?`${fn(x.saldo,1)} hs<div class="subt">${fm(x.saldo*x.vh)}</div>`:`${fmz(x.saldo)}<div class="subt">${x.nPend}/${x.nTot} cuotas</div>`}</td>
+   <td class="n">${con?`${fn(x.saldo,1)} hs<div class="subt">${fm(x.saldo*x.vh)}</div>`:`${fmz(x.saldo)}${x.saldo>0?enHs(x.saldo,x.vh,'Saldo ÷ valor hora vigente'):''}<div class="subt">${x.nPend}/${x.nTot} cuotas</div>`}</td>
    <td><span class="chip ${x.st==='Finalizado'?'g':x.st==='Refinanciado'?'w':''}">${esc(x.st)}</span></td><td>${x.patente?esc(x.patente):no}</td>
    <td style="white-space:nowrap">${con?`<button class="lnk" data-a="histLoan" data-id="${x.id}">Historial</button>${x.st==='Finalizado'?'':` · <button class="lnk" data-a="editLoan" data-id="${x.id}">Editar</button>`}`:`${x.canEdit?`<button class="lnk" data-a="editAdel" data-id="${x.id}">Editar</button>`:''}${x.canDel?`${x.canEdit?' · ':''}<button class="lnk r" data-a="delAdel" data-id="${x.id}">Eliminar</button>`:''}`}</td></tr>`;
 }
