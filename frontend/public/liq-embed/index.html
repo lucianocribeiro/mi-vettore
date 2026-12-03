@@ -371,7 +371,7 @@ const loanAcum=l=>(+l.acum0||0)+(D.loanHs[l.id]||0);
 /** Estados: Activo | Refinanciado | Finalizado (auto al completar horas). Pausado legado → Refinanciado. */
 const loanFin=l=>loanAcum(l)>=(+l.totalHs||0)-0.0001;
 function loanEstado(l){
-  if(loanFin(l))return 'Finalizado';
+  if(l.fin||loanFin(l))return 'Finalizado';
   if(l.estado==='Pausado')return 'Refinanciado';
   if(l.estado==='Finalizado')return 'Activo'; // reabierto: aún no está pago
   return l.estado==='Refinanciado'?'Refinanciado':'Activo';
@@ -381,7 +381,7 @@ function syncPrestEstados(){
     if(l.deleted)return;
     let next=l.estado;
     if(l.estado==='Pausado')next='Refinanciado';
-    if(loanFin(l))next='Finalizado';
+    if(l.fin||loanFin(l))next='Finalizado';
     else if(l.estado==='Finalizado')next='Activo';
     if(next!==l.estado){l.estado=next;savePrest(l)}
   });
@@ -598,7 +598,7 @@ function calcEmp(p,k,ov,cache){
     factRukas+=+f.importe||0;
   });
   (cache?cache.nafta:naftaGroups(p,'pend')).forEach(n=>{if(norm(n.empresa)===k)r.nafta.push({...n,inc:!exN.has(n.key)})});
-  Object.values(S.adel).forEach(a=>{if(a.deleted||norm(a.empresa)!==k)return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
+  Object.values(S.adel).forEach(a=>{if(a.deleted||a.fin||norm(a.empresa)!==k)return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
   Object.values(S.tal).forEach(t=>{if(norm(t.empresa)===k&&t.fecha<=pEnd(p)&&!D.talLiq[t.id])r.tal.push({...t,inc:!exT.has(t.id)})});
   const vh=vhEmp(k,pStart(p));
   Object.values(S.prest).forEach(l=>{if(norm(l.empresa)!==k||loanEstado(l)!=='Activo'||l.fecha>pEnd(p))return;const ac=loanAcum(l),saldo=Math.max(0,l.totalHs-ac);if(saldo<=0.0001)return;
@@ -614,7 +614,7 @@ function preview(p){
   cache.nafta.forEach(n=>n.empresa&&keys.add(norm(n.empresa)));
   Object.values(D.rec).forEach(r=>{if(r.periodo===p)keys.add(r.k)});
   if(p>=B.PEND){
-    Object.values(S.adel).forEach(a=>{if(!a.deleted&&a.cuotas.some(c=>c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]))keys.add(norm(a.empresa))});
+    Object.values(S.adel).forEach(a=>{if(!a.deleted&&!a.fin&&a.cuotas.some(c=>c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]))keys.add(norm(a.empresa))});
     Object.values(S.tal).forEach(t=>{if(t.fecha<=pEnd(p)&&!D.talLiq[t.id])keys.add(norm(t.empresa))});
     Object.values(S.prest).forEach(l=>{if(loanEstado(l)==='Activo'&&l.fecha<=pEnd(p)&&!loanFin(l))keys.add(norm(l.empresa))});
     // Totalidad del ABM: también las sin facturación ni descuentos (liquidación en $0).
@@ -738,12 +738,12 @@ function prestRows(k){
   const hoy=today(),R=[];
   if(k!=='con')Object.values(S.adel).filter(a=>!a.deleted).forEach(a=>{
     const cs=a.cuotas||[],pc=cs.filter(c=>!cuotaState(a,c)).sort((x,y)=>String(x.periodo||'').localeCompare(String(y.periodo||''))||(+x.n||0)-(+y.n||0));
-    const saldo=sum(pc,'importe'),tot=+a.importe||sum(cs,'importe');
+    const pend=sum(pc,'importe'),saldo=a.fin?0:pend,tot=+a.importe||sum(cs,'importe');
     const kE=norm(a.empresa);
-    R.push({kind:'sin',id:a.id,fecha:a.fecha,vhSol:vhEmp(kE,a.fecha),vh:vhEmp(kE,hoy),empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-saldo),tot,saldo,saldoHoy:saldo,nPend:pc.length,nTot:cs.length,active:pc.length>0,st:pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:cs.every(c=>!cuotaState(a,c))})});
+    R.push({kind:'sin',id:a.id,fecha:a.fecha,vhSol:vhEmp(kE,a.fecha),vh:vhEmp(kE,hoy),empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:!a.fin&&pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-pend),tot,saldo,saldoHoy:saldo,nPend:a.fin?0:pc.length,nTot:cs.length,active:!a.fin&&pc.length>0,st:!a.fin&&pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:!a.fin&&cs.every(c=>!cuotaState(a,c)),fin:a.fin||null})});
   if(k!=='sin')Object.values(S.prest).filter(l=>!l.deleted).forEach(l=>{
-    const vh=vhEmp(norm(l.empresa),hoy),ac=loanAcum(l),tot=+l.totalHs||0,saldo=Math.max(0,tot-ac),st=loanEstado(l);
-    R.push({kind:'con',id:l.id,fecha:l.fecha,vhSol:+l.vhSol||0,empresa:l.empresa,tipo:l.tipo||'',desc:l.concepto||'',patente:l.patente||'',monto:tot*(+l.vhSol||0),hs:tot,vh,cuota:Math.min(+l.cuotaHs||0,saldo),pag:ac,tot,saldo,saldoHoy:saldo*vh,active:st!=='Finalizado',st})});
+    const vh=vhEmp(norm(l.empresa),hoy),ac=loanAcum(l),tot=+l.totalHs||0,saldo=l.fin?0:Math.max(0,tot-ac),st=loanEstado(l);
+    R.push({kind:'con',id:l.id,fecha:l.fecha,vhSol:+l.vhSol||0,empresa:l.empresa,tipo:l.tipo||'',desc:l.concepto||'',patente:l.patente||'',monto:tot*(+l.vhSol||0),hs:tot,vh,cuota:Math.min(+l.cuotaHs||0,saldo),pag:ac,tot,saldo,saldoHoy:saldo*vh,active:st!=='Finalizado',st,fin:l.fin||null})});
   return R;
 }
 function prestFilter(R){
@@ -765,7 +765,14 @@ function prestRow(x){
    <td class="n" style="white-space:nowrap">${con?`${fn(x.pag,1)} / ${fn(x.tot,1)} hs`:`${fm(x.pag)} / ${fm(x.tot)}`}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div><div class="subt">${fn(pct,0)}%</div></td>
    <td class="n">${con?`${fn(x.saldo,1)} hs<div class="subt">${fm(x.saldo*x.vh)}</div>`:`${fmz(x.saldo)}${x.saldo>0?enHs(x.saldo,x.vh,'Saldo ÷ valor hora vigente'):''}<div class="subt">${x.nPend}/${x.nTot} cuotas</div>`}</td>
    <td><span class="chip ${x.st==='Finalizado'?'g':x.st==='Refinanciado'?'w':''}">${esc(x.st)}</span></td><td>${x.patente?esc(x.patente):no}</td>
-   <td style="white-space:nowrap">${con?`<button class="lnk" data-a="histLoan" data-id="${x.id}">Historial</button>${x.st==='Finalizado'?'':` · <button class="lnk" data-a="editLoan" data-id="${x.id}">Editar</button>`}`:`${x.canEdit?`<button class="lnk" data-a="editAdel" data-id="${x.id}">Editar</button>`:''}${x.canDel?`${x.canEdit?' · ':''}<button class="lnk r" data-a="delAdel" data-id="${x.id}">Eliminar</button>`:''}`}</td></tr>`;
+   <td style="white-space:nowrap">${[
+     con?`<button class="lnk" data-a="histLoan" data-id="${x.id}">Historial</button>`:'',
+     con&&x.st!=='Finalizado'?`<button class="lnk" data-a="editLoan" data-id="${x.id}">Editar</button>`:'',
+     !con&&x.canEdit?`<button class="lnk" data-a="editAdel" data-id="${x.id}">Editar</button>`:'',
+     x.active?`<button class="lnk" data-a="finPrest" data-k="${x.kind}" data-id="${x.id}">Finalizar</button>`:'',
+     x.fin?`<button class="lnk" data-a="reabrirPrest" data-k="${x.kind}" data-id="${x.id}">Reabrir</button>`:'',
+     !con&&x.canDel?`<button class="lnk r" data-a="delAdel" data-id="${x.id}">Eliminar</button>`:''
+   ].filter(Boolean).join(' · ')}${x.fin?`<div class="subt">Finalizado a mano el ${fD(x.fin.fecha)}${x.fin.saldo?` · quedó sin descontar ${con?fn(x.fin.saldo,1)+' hs':fm(x.fin.saldo)}`:''}</div>`:''}</td></tr>`;
 }
 const patsOf=(emp,f)=>B.patentes.filter(p=>norm(p.empresa)===norm(emp)&&(!p.hasta||!f||p.hasta>=f)).map(p=>p.patente).filter((v,i,a)=>a.indexOf(v)===i).sort();
 const conActFld=si=>fld('Con actualización',`<select name="conAct" data-ca="1"><option value="no" ${si?'':'selected'}>No · se presta un monto en $</option><option value="si" ${si?'selected':''}>Sí · se presta en horas de trabajo</option></select><div class="hint">${si?'Las horas se descuentan al <b>valor hora vigente</b> de cada quincena: el monto se actualiza.':'El monto queda <b>fijo</b> y se descuenta en cuotas en $.'}</div>`,1);
@@ -1475,6 +1482,14 @@ document.addEventListener('click',e=>{
     case 'newAdel':try{adelForm()}catch(err){console.error(err);toast('No se pudo abrir el alta de adelanto')}break;
     case 'editAdel':{const a=S.adel[id];if(!a){toast('No se encontró el adelanto');break}try{adelForm(a)}catch(err){console.error(err);toast('No se pudo abrir la edición')}break}
     case 'delAdel':confirmBox('Eliminar adelanto','¿Eliminar este adelanto?',()=>{const x=S.adel[id];x.deleted=true;saveAdel(x)},'Eliminar');break;
+    case 'finPrest':{const con=k==='con',x=con?S.prest[id]:S.adel[id];if(!x)break;
+      const r=prestRows(k).find(z=>z.id===id),pend=r?r.saldo:0;
+      const pendTxt=con?`${fn(pend,1)} hs`:fm(pend);
+      confirmBox('Finalizar descuento · '+esc(x.empresa),`Deja de descontarse en las próximas liquidaciones${pend>0?` y el saldo pendiente (<b>${pendTxt}</b>) no se descuenta`:''}.<br>No se elimina: queda en el listado como <b>Finalizado</b>, con lo ya descontado. Si te equivocaste, podés reabrirlo.`,()=>{
+        x.fin={fecha:today(),saldo:Math.round(pend*100)/100};if(con){x.estado='Finalizado';savePrest(x)}else saveAdel(x);toast('Descuento finalizado')},'Finalizar');break}
+    case 'reabrirPrest':{const con=k==='con',x=con?S.prest[id]:S.adel[id];if(!x||!x.fin)break;
+      confirmBox('Reabrir descuento · '+esc(x.empresa),'Vuelve a quedar activo y se sigue descontando desde la próxima liquidación.',()=>{
+        delete x.fin;if(con){x.estado='Activo';savePrest(x)}else saveAdel(x);toast('Descuento reabierto')},'Reabrir');break}
     case 'adelF':UI.adelF=k;render();break;
     case 'newLoan':loanForm();break;
     case 'newPrest':try{UI.prestK==='con'?loanForm():adelForm()}catch(err){console.error(err);toast('No se pudo abrir el alta de descuento')}break;
