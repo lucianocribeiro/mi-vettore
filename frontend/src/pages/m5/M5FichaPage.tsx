@@ -47,6 +47,7 @@ import { NoticeDialog } from "../../components/NoticeDialog";
 import { EquiposFrioAbmPanel, type EquipoFrio } from "./EquiposFrioAbmPanel";
 import { ConceptosAbmPanel } from "./ConceptosAbmPanel";
 import { InhabilitarDialog, type DatosInhabilitar } from "./InhabilitarDialog";
+import { HabilitarDialog } from "./HabilitarDialog";
 import {
   MarcasModelosAbmPanel,
   type MarcaCamionetaAbm,
@@ -420,6 +421,8 @@ export function M5FichaPage() {
     tipo: "empresa" | "chofer" | "camioneta";
     id: string;
   } | null>(null);
+  /** Empresa inhabilitada que se está por volver a habilitar (pide fecha). */
+  const [habilitandoEmpresaId, setHabilitandoEmpresaId] = useState<string | null>(null);
   const [marcasCamioneta, setMarcasCamioneta] = useState<MarcaCamionetaAbm[]>(
     []
   );
@@ -1189,14 +1192,24 @@ export function M5FichaPage() {
     tipo: "empresa" | "chofer" | "camioneta",
     id: string,
     estado: EstadoEntidad,
-    datos?: DatosInhabilitar
+    datos?: DatosInhabilitar | { fechaHabilitacion: string }
   ) {
     if (!token || !canEdit) return;
     if (estado === "INHABILITADO" && !datos) {
       setInhabilitando({ tipo, id });
       return;
     }
-    let msg = estado === "INHABILITADO" ? undefined : CONFIRM_ESTADO[tipo][estado];
+    if (
+      tipo === "empresa" &&
+      estado === "ACTIVO" &&
+      !datos &&
+      empresas.find((x) => x.id === id)?.inhabilitada
+    ) {
+      setHabilitandoEmpresaId(id);
+      return;
+    }
+    let msg =
+      estado === "INHABILITADO" || datos ? undefined : CONFIRM_ESTADO[tipo][estado];
     if (tipo === "empresa" && estado !== "INACTIVO") {
       const emp = empresas.find((x) => x.id === id);
       if (emp?.activo === false) {
@@ -2749,6 +2762,22 @@ export function M5FichaPage() {
           onSubmit={async (datos) => {
             await cambiarEstado(inhabilitando.tipo, inhabilitando.id, "INHABILITADO", datos);
             setInhabilitando(null);
+          }}
+        />
+      )}
+
+      {habilitandoEmpresaId && (
+        <HabilitarDialog
+          titulo={`Habilitar ${
+            empresas.find((e) => e.id === habilitandoEmpresaId)?.nombre ?? "empresa"
+          }`}
+          aviso="Se habilitan también los choferes y unidades que se inhabilitaron junto con la empresa."
+          onClose={() => setHabilitandoEmpresaId(null)}
+          onSubmit={async (fechaHabilitacion) => {
+            await cambiarEstado("empresa", habilitandoEmpresaId, "ACTIVO", {
+              fechaHabilitacion,
+            });
+            setHabilitandoEmpresaId(null);
           }}
         />
       )}

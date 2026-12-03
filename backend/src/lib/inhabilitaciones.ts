@@ -22,7 +22,17 @@ export type DatosInhabilitacion = {
   userId?: string | null;
   /** Solo al crear, si no vino motivo. */
   motivoPorDefecto?: string | null;
+  /** Al habilitar: fecha en que vuelve a estar habilitada (default: ahora). */
+  habilitadaEl?: Date | null;
 };
+
+/** Fecha de habilitación: si es hoy (o no vino) se usa el momento actual. */
+export function fechaCierreHabilitacion(habilitadaEl?: Date | null): Date {
+  if (!habilitadaEl || habilitadaEl.getTime() >= hoyDateOnly().getTime()) {
+    return new Date();
+  }
+  return habilitadaEl;
+}
 
 function fecha(v: unknown): Date | null | undefined {
   if (v === undefined) return undefined;
@@ -66,6 +76,7 @@ export function datosInhabilitacionDe(
     desde: fecha(body?.desde) ?? null,
     hasta: fecha(body?.hasta),
     userId: userId ?? null,
+    habilitadaEl: fecha(body?.fechaHabilitacion) ?? null,
   };
 }
 
@@ -111,7 +122,10 @@ export async function sincronizarInhabilitacion(
   if (!inhabilitado) {
     await db.inhabilitacion.updateMany({
       where,
-      data: { cerradaAt: new Date(), cerradaPorId: datos.userId ?? null },
+      data: {
+        cerradaAt: fechaCierreHabilitacion(datos.habilitadaEl),
+        cerradaPorId: datos.userId ?? null,
+      },
     });
     return "CERRADA";
   }
@@ -235,7 +249,8 @@ export async function inhabilitarDependientesDeEmpresa(
 export async function reactivarDependientesDeEmpresa(
   db: Db,
   empresaId: string,
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  habilitadaEl?: Date | null
 ): Promise<void> {
   const abiertas = await db.inhabilitacion.findMany({
     where: {
@@ -258,7 +273,10 @@ export async function reactivarDependientesDeEmpresa(
   });
   await db.inhabilitacion.updateMany({
     where: { id: { in: abiertas.map((a) => a.id) } },
-    data: { cerradaAt: new Date(), cerradaPorId: userId ?? null },
+    data: {
+      cerradaAt: fechaCierreHabilitacion(habilitadaEl),
+      cerradaPorId: userId ?? null,
+    },
   });
 }
 

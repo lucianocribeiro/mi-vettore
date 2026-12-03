@@ -3,6 +3,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { apiDownload, apiFetch, ApiError } from "../../lib/api";
 import { formatDate } from "../../types";
 import { InhabilitarDialog } from "../m5/InhabilitarDialog";
+import { HabilitarDialog } from "../m5/HabilitarDialog";
 
 type Persona = { id: string; nombre: string | null; email: string } | null;
 
@@ -153,6 +154,8 @@ export function InhabilitacionesPage() {
   const [fHasta, setFHasta] = useState("");
   const [exportando, setExportando] = useState(false);
   const [editando, setEditando] = useState<Inhabilitacion | null>(null);
+  /** Empresa a reactivar: pide la fecha de habilitación. */
+  const [habilitando, setHabilitando] = useState<Inhabilitacion | null>(null);
   const [showMotivos, setShowMotivos] = useState(false);
   const [nuevoMotivo, setNuevoMotivo] = useState("");
   const [editMotivo, setEditMotivo] = useState<{ id: string; nombre: string } | null>(
@@ -239,19 +242,31 @@ export function InhabilitacionesPage() {
     [base, vista, hoy]
   );
 
-  async function reactivar(i: Inhabilitacion) {
+  async function reactivar(i: Inhabilitacion, fechaHabilitacion?: string) {
     const id = i.empresa?.id ?? i.chofer?.id ?? i.camioneta?.id;
     if (!token || !id) return;
-    if (!confirm(`¿Reactivar ${nombreDe(i)}?`)) return;
+    if (i.entidad === "EMPRESA" && !fechaHabilitacion) {
+      setHabilitando(i);
+      return;
+    }
+    if (!fechaHabilitacion && !confirm(`¿Reactivar ${nombreDe(i)}?`)) return;
     try {
       await apiFetch(
         `/api/${ESTADO_URL[i.entidad]}/${id}/estado`,
-        { method: "POST", body: JSON.stringify({ estado: "ACTIVO" }) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            estado: "ACTIVO",
+            ...(fechaHabilitacion ? { fechaHabilitacion } : {}),
+          }),
+        },
         token
       );
       await load();
     } catch (err) {
-      alert(err instanceof ApiError ? err.message : "No se pudo reactivar");
+      const mensaje = err instanceof ApiError ? err.message : "No se pudo reactivar";
+      if (fechaHabilitacion) throw new Error(mensaje);
+      alert(mensaje);
     }
   }
 
@@ -603,7 +618,7 @@ export function InhabilitacionesPage() {
                 </dd>
                 {i.cerradaAt && (
                   <>
-                    <dt className="text-[var(--vl-text-muted)]">Reactivó / cerró</dt>
+                    <dt className="text-[var(--vl-text-muted)]">Habilitación</dt>
                     <dd className="text-[var(--vl-text)]">
                       {quien(i.cerradaPor)} · {formatDate(i.cerradaAt)}
                     </dd>
@@ -635,6 +650,19 @@ export function InhabilitacionesPage() {
           );
         })}
       </div>
+
+      {habilitando && (
+        <HabilitarDialog
+          titulo={`Habilitar ${nombreDe(habilitando)}`}
+          aviso="Se habilitan también los choferes y unidades que se inhabilitaron junto con la empresa."
+          desdeMinimo={habilitando.desde.slice(0, 10)}
+          onClose={() => setHabilitando(null)}
+          onSubmit={async (fechaHabilitacion) => {
+            await reactivar(habilitando, fechaHabilitacion);
+            setHabilitando(null);
+          }}
+        />
+      )}
 
       {editando && (
         <InhabilitarDialog

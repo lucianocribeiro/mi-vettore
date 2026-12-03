@@ -14,6 +14,7 @@ import {
   inhabilitarDependientesDeEmpresa,
   reactivarDependientesDeEmpresa,
   sincronizarInhabilitacion,
+  hoyDateOnly,
 } from "../lib/inhabilitaciones.js";
 import { authenticate, authorize, type AuthedRequest } from "../middleware/auth.js";
 
@@ -418,6 +419,23 @@ router.post("/:id/estado", ...write, async (req: AuthedRequest, res) => {
     const programada =
       estado === "INHABILITADO" && esInhabilitacionFutura(datos.desde);
 
+    if (estado === "ACTIVO" && actual.inhabilitada && datos.habilitadaEl) {
+      if (datos.habilitadaEl.getTime() > hoyDateOnly().getTime()) {
+        res.status(400).json({ error: "La fecha de habilitación no puede ser futura" });
+        return;
+      }
+      const abierta = await prisma.inhabilitacion.findFirst({
+        where: { empresaId: actual.id, cerradaAt: null },
+        orderBy: { desde: "desc" },
+      });
+      if (abierta && datos.habilitadaEl.getTime() < abierta.desde.getTime()) {
+        res.status(400).json({
+          error: "La fecha de habilitación no puede ser anterior al inicio de la inhabilitación",
+        });
+        return;
+      }
+    }
+
     if (estado === "INACTIVO") {
       const check = await descuentosPendientesEmpresa(actual.nombre);
       if (!check.ok) {
@@ -478,7 +496,12 @@ router.post("/:id/estado", ...write, async (req: AuthedRequest, res) => {
       if (estado === "INHABILITADO") {
         await inhabilitarDependientesDeEmpresa(tx, actual.id, datos);
       } else if (actual.inhabilitada) {
-        await reactivarDependientesDeEmpresa(tx, actual.id, req.user?.id);
+        await reactivarDependientesDeEmpresa(
+          tx,
+          actual.id,
+          req.user?.id,
+          datos.habilitadaEl
+        );
       }
       return tx.empresaTransporte.update({
         where: { id: actual.id },
