@@ -80,7 +80,7 @@ export function HistorialTalleresPage() {
   const [hasta, setHasta] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [exportando, setExportando] = useState(false);
+  const [exportando, setExportando] = useState<"" | "consolidado" | "detallado">("");
   const [importando, setImportando] = useState(false);
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const [importModo, setImportModo] = useState<"nuevos" | "actualizar">("nuevos");
@@ -297,9 +297,13 @@ export function HistorialTalleresPage() {
     }
   }
 
-  async function exportar() {
+  /**
+   * consolidado: 1 línea por OT (estado del vehículo).
+   * detallado: por concepto, con Presupuesto y Factura (análisis de Vettore).
+   */
+  async function exportar(formato: "consolidado" | "detallado") {
     if (!token) return;
-    setExportando(true);
+    setExportando(formato);
     try {
       // Siempre exporta los datos cargados (con los filtros de la pantalla).
       // La plantilla vacía para cargas nuevas se baja aparte.
@@ -308,16 +312,17 @@ export function HistorialTalleresPage() {
         ...(vista !== "conceptos" && busqueda.trim()
           ? { q: busqueda.trim() }
           : {}),
+        formato,
       });
       await apiDownload(
         `/api/talleres/historial/export${qs}`,
         token,
-        "historial_talleres.xlsx"
+        `historial_talleres_${formato}.xlsx`
       );
     } catch (err) {
       alert(err instanceof ApiError ? err.message : "No se pudo exportar");
     } finally {
-      setExportando(false);
+      setExportando("");
     }
   }
 
@@ -386,12 +391,23 @@ export function HistorialTalleresPage() {
         <div className="flex w-full flex-wrap gap-2 sm:max-w-md sm:justify-end">
           <button
             type="button"
-            onClick={() => void exportar()}
-            disabled={exportando}
+            onClick={() => void exportar("consolidado")}
+            disabled={!!exportando}
+            title="Una línea por OT: qué mantenimiento tuvo cada vehículo"
             className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--vl-card-border)] px-3 text-xs font-semibold disabled:opacity-50"
           >
             <Download size={14} />
-            {exportando ? "Exportando…" : "Exportar Excel"}
+            {exportando === "consolidado" ? "Exportando…" : "Excel consolidado"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportar("detallado")}
+            disabled={!!exportando}
+            title="Por concepto, con taller, descripción, presupuesto y factura"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--vl-card-border)] px-3 text-xs font-semibold disabled:opacity-50"
+          >
+            <Download size={14} />
+            {exportando === "detallado" ? "Exportando…" : "Excel detallado"}
           </button>
           <div className="flex min-h-9 flex-wrap items-center gap-2 rounded-md border border-dashed border-[#1e4080]/50 bg-[#1e4080]/5 px-2 py-1 text-xs">
             <label className="inline-flex items-center gap-1 font-semibold text-[#1e4080] dark:text-sky-300">

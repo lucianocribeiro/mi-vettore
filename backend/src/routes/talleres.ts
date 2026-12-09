@@ -781,13 +781,54 @@ const HISTORIAL_COLUMNAS = [
   { header: "Nivel 3", key: "n3", width: 20 },
 ];
 
-/** Export historial por unidad (misma vista del listado). */
+/** Columnas comunes de los reportes de historial (orden pedido en la reunión). */
+const HIST_COLS_BASE = [
+  { header: "OT", key: "ot", width: 12 },
+  { header: "Tipo OT", key: "tipoOt", width: 16 },
+  { header: "Fecha", key: "fecha", width: 12 },
+  { header: "Patente", key: "patente", width: 12 },
+  { header: "Empresa de Transporte", key: "empresa", width: 24 },
+  { header: "Km", key: "km", width: 10 },
+  { header: "Falla", key: "falla", width: 28 },
+  { header: "Chofer", key: "chofer", width: 22 },
+];
+const HIST_COLS_NIVELES = [
+  { header: "Nivel 1", key: "n1", width: 18 },
+  { header: "Nivel 2", key: "n2", width: 18 },
+  { header: "Nivel 3", key: "n3", width: 20 },
+];
+/** Consolidado: 1 línea por OT (estado / mantenimiento del vehículo). */
+const HIST_COLS_CONSOLIDADO = [
+  ...HIST_COLS_BASE,
+  { header: "Importe", key: "importe", width: 14 },
+  ...HIST_COLS_NIVELES,
+];
+/** Detallado: idem consolidado + Taller + Descripción, con Presupuesto y Factura. */
+const HIST_COLS_DETALLADO = [
+  ...HIST_COLS_BASE,
+  { header: "Taller", key: "taller", width: 24 },
+  { header: "Descripción", key: "descripcion", width: 32 },
+  { header: "Presupuesto", key: "presupuesto", width: 14 },
+  { header: "Factura", key: "factura", width: 14 },
+  ...HIST_COLS_NIVELES,
+];
+
+const esGasto = (tipo: string) => tipo === "FACTURA" || tipo === "RENDICION";
+
+/**
+ * Export del historial en dos formatos (mismos filtros que la pantalla):
+ * - formato=consolidado: una fila por OT con el importe total.
+ * - formato=detallado (default): una fila por concepto, con Presupuesto
+ *   (ítems de presupuesto aprobados) y Factura (facturas y rendiciones).
+ *   Presupuesto y factura son renglones separados en la OT: no se emparejan.
+ */
 router.get("/historial/export", authenticate, async (req: AuthedRequest, res) => {
   try {
     if (!isInternalOpsRole(req.user!.rol)) {
       res.status(403).json({ error: "Sin permiso para exportar" });
       return;
     }
+    const consolidado = String(req.query?.formato ?? "").toLowerCase() === "consolidado";
     const q = String(req.query?.q ?? "").trim().toLowerCase();
     const filtroRama = {
       nivel1: String(req.query?.nivel1 ?? "").trim(),
@@ -829,8 +870,8 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
       }),
     ]);
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Historial talleres");
-    sheet.columns = HISTORIAL_COLUMNAS;
+    const sheet = workbook.addWorksheet(consolidado ? "Consolidado" : "Detallado");
+    sheet.columns = consolidado ? HIST_COLS_CONSOLIDADO : HIST_COLS_DETALLADO;
     sheet.getRow(1).font = { bold: true };
 
     for (const ot of ots) {
@@ -838,28 +879,17 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
       const empresa = ot.solicitud.camioneta.empresa?.nombre ?? "";
       if (patenteQ && !patente.toLowerCase().includes(patenteQ)) continue;
       if (empresaQ && !empresa.toLowerCase().includes(empresaQ)) continue;
-      const gasto = ot.items.filter((i) => i.tipo === "FACTURA" || i.tipo === "RENDICION");
-      const fuente = gasto.length
-        ? gasto
-        : ot.items.filter((i) => i.tipo === "PRESUPUESTO" && i.aprobado);
-      const items =
-        fuente.length > 0
-          ? fuente
-          : [
-              {
-                descripcion: ot.solicitud.falla,
-                importe: Number(ot.valorFinal) || 0,
-                tipo: "FACTURA",
-                tallerNombre: ot.tallerAsignado ?? "",
-                fecha: ot.cerradaAt ?? ot.createdAt,
-              },
-            ];
+
+      const gastos = ot.items.filter((i) => esGasto(i.tipo));
+      const presupuestos = ot.items.filter((i) => i.tipo === "PRESUPUESTO" && i.aprobado);
       // Taller de la OT: el del proveedor/asignado, o el de cualquier ítem (presupuestos incluidos).
       const tallerOt =
         ot.tallerProveedor?.razonSocial ||
         ot.tallerAsignado ||
         ot.items.map((x) => x.tallerNombre || x.tallerProveedor?.razonSocial || "").find(Boolean) ||
         "";
+      const tallerDe = (it: { tallerNombre?: string | null; tallerProveedor?: { razonSocial: string } | null }) =>
+        it.tallerNombre || it.tallerProveedor?.razonSocial || tallerOt;
       // Chofer: el de la solicitud; si no hay, el asignado a la unidad en la fecha de la OT.
       const fechaOt = ot.fechaSiniestro ?? ot.createdAt;
       const asigs = ot.solicitud.camioneta.asignaciones ?? [];
@@ -868,68 +898,86 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
         asigs.find((a) => a.periodoDesde <= fechaOt && (!a.periodoHasta || a.periodoHasta >= fechaOt))?.chofer.nombre ??
         asigs[0]?.chofer.nombre ??
         "";
-      for (const it of items) {
-        // Un solo arbolito por OT: el concepto está en la OT (los ítems nuevos ya no lo llevan) → antes salían niveles vacíos.
-        const catId =
-          ot.diagnosticos?.[0]?.categoriaId ??
-          ("categoriaDiagnosticoId" in it ? it.categoriaDiagnosticoId : null) ??
-          ot.items.find((x) => x.categoriaDiagnosticoId)?.categoriaDiagnosticoId ??
-          null;
-        if (!categoriaEnRama(cats, catId, filtroRama)) continue;
-        const nivel = diagnosticoPathFromId(cats, catId);
-        const taller =
-          ("tallerNombre" in it && it.tallerNombre) ||
-          ("tallerProveedor" in it && it.tallerProveedor?.razonSocial) ||
-          tallerOt;
-        if (tallerQ && !taller.toLowerCase().includes(tallerQ)) continue;
-        // Fecha de reparación: ítem o cierre (la más importante para el filtro).
-        const fecha = (
-          ot.fechaSiniestro ??
-          it.fecha ??
-          ot.cerradaAt ??
-          ot.createdAt
-        )
-          .toISOString()
-          .slice(0, 10);
-        if (desde && fecha < desde) continue;
-        if (hasta && fecha > hasta) continue;
+      // Un solo arbolito por OT: el concepto está en la OT (ítems viejos pueden traerlo).
+      const catId =
+        ot.diagnosticos?.[0]?.categoriaId ??
+        ot.items.find((x) => x.categoriaDiagnosticoId)?.categoriaDiagnosticoId ??
+        null;
+      if (!categoriaEnRama(cats, catId, filtroRama)) continue;
+      const nivel = diagnosticoPathFromId(cats, catId);
+      const niveles = { n1: nivel.nivel1 ?? "", n2: nivel.nivel2 ?? "", n3: nivel.nivel3 ?? "" };
+      const base = {
+        ot: ot.numeroOT,
+        tipoOt: ot.externo ? "Taller externo" : "OT",
+        patente,
+        empresa,
+        km: ot.kmAlMomento ?? "",
+        falla: ot.solicitud.falla,
+        chofer: choferOt,
+      };
+      const textoOt = [patente, empresa, ot.numeroOT, ot.solicitud.falla, choferOt, niveles.n1, niveles.n2, niveles.n3];
+      const enRango = (f: string) => (!desde || f >= desde) && (!hasta || f <= hasta);
+
+      if (consolidado) {
+        const fecha = (ot.fechaSiniestro ?? ot.cerradaAt ?? ot.createdAt).toISOString().slice(0, 10);
+        if (!enRango(fecha)) continue;
+        const talleres = [tallerOt, ...ot.items.map((i) => tallerDe(i))].filter(Boolean);
+        if (tallerQ && !talleres.some((t) => t.toLowerCase().includes(tallerQ))) continue;
         if (
           q &&
-          ![
-            patente,
-            empresa,
-            ot.numeroOT,
-            ot.solicitud.falla,
-            taller,
-            it.descripcion,
-            choferOt,
-            nivel.nivel1 ?? "",
-            nivel.nivel2 ?? "",
-            nivel.nivel3 ?? "",
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(q)
+          ![...textoOt, ...talleres, ...ot.items.map((i) => i.descripcion)].join(" ").toLowerCase().includes(q)
         ) {
           continue;
         }
+        // Importe de la OT: lo facturado; si no hay factura, lo presupuestado aprobado; si no, el valor final.
+        const importe = gastos.length
+          ? gastos.reduce((s, i) => s + (Number(i.importe) || 0), 0)
+          : presupuestos.length
+            ? presupuestos.reduce((s, i) => s + (Number(i.importe) || 0), 0)
+            : Number(ot.valorFinal) || 0;
+        sheet.addRow({ ...base, fecha, importe, ...niveles });
+        continue;
+      }
+
+      const renglones: Array<{ descripcion: string; taller: string; fecha: Date | null; presupuesto: number | ""; factura: number | "" }> = [
+        ...presupuestos.map((i) => ({
+          descripcion: i.descripcion,
+          taller: tallerDe(i),
+          fecha: i.fecha,
+          presupuesto: Number(i.importe) || 0,
+          factura: "" as const,
+        })),
+        ...gastos.map((i) => ({
+          descripcion: i.descripcion,
+          taller: tallerDe(i),
+          fecha: i.fecha,
+          presupuesto: "" as const,
+          factura: Number(i.importe) || 0,
+        })),
+      ];
+      if (!renglones.length) {
+        renglones.push({
+          descripcion: ot.solicitud.falla,
+          taller: tallerOt,
+          fecha: ot.cerradaAt ?? ot.createdAt,
+          presupuesto: "",
+          factura: Number(ot.valorFinal) || 0,
+        });
+      }
+      for (const r of renglones) {
+        // Fecha de reparación: siniestro, ítem o cierre (la más importante para el filtro).
+        const fecha = (ot.fechaSiniestro ?? r.fecha ?? ot.cerradaAt ?? ot.createdAt).toISOString().slice(0, 10);
+        if (!enRango(fecha)) continue;
+        if (tallerQ && !r.taller.toLowerCase().includes(tallerQ)) continue;
+        if (q && ![...textoOt, r.taller, r.descripcion].join(" ").toLowerCase().includes(q)) continue;
         sheet.addRow({
-          n1: nivel.nivel1 ?? "",
-          n2: nivel.nivel2 ?? "",
-          n3: nivel.nivel3 ?? "",
-          patente,
-          empresa,
-          ot: ot.numeroOT,
-          tipoOt: ot.externo ? "Taller externo" : "OT",
-          km: ot.kmAlMomento ?? "",
-          falla: ot.solicitud.falla,
-          detalle: ot.solicitud.detalle,
-          chofer: choferOt,
-          taller,
-          descripcion: it.descripcion,
-          importe: it.importe,
-          tipo: it.tipo,
+          ...base,
           fecha,
+          taller: r.taller,
+          descripcion: r.descripcion,
+          presupuesto: r.presupuesto,
+          factura: r.factura,
+          ...niveles,
         });
       }
     }
@@ -940,8 +988,11 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
       });
       return;
     }
+    for (const key of consolidado ? ["importe"] : ["presupuesto", "factura"]) {
+      sheet.getColumn(key).numFmt = '"$" #,##0.00';
+    }
 
-    const filename = `historial_talleres_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const filename = `historial_talleres_${consolidado ? "consolidado" : "detallado"}_${new Date().toISOString().slice(0, 10)}.xlsx`;
     res.setHeader(
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
