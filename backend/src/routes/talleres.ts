@@ -26,6 +26,7 @@ import { sendOtMail } from "../lib/mailer.js";
 import { authenticate, type AuthedRequest } from "../middleware/auth.js";
 import { ensureUploadDirs } from "../lib/uploads.js";
 import { isInternalOpsRole } from "../lib/roles.js";
+import { fallaOt } from "../lib/falla-ot.js";
 import {
   categoriaEnRama,
   diagnosticoPathFromId,
@@ -608,7 +609,7 @@ router.get("/export", authenticate, async (req: AuthedRequest, res) => {
         patente,
         empresa,
         estadoUnidad: cam.estado,
-        falla: ot.solicitud.falla,
+        falla: fallaOt(ot),
         etapa: stepLabel,
         paso: `${ot.currentStep + 1}/${OT_STEPS.length}`,
         estadoOt: ot.cerradaAt ? "Cerrada" : "Abierta",
@@ -719,7 +720,7 @@ router.get("/historial", authenticate, async (req: AuthedRequest, res) => {
         numeroOT: ot.numeroOT,
         externo: ot.externo,
         patente: ot.solicitud.camioneta.patente,
-        falla: ot.solicitud.falla,
+        falla: fallaOt(ot),
         detalle: ot.solicitud.detalle,
         chofer: ot.solicitud.chofer?.nombre ?? null,
         talleres,
@@ -912,10 +913,10 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
         patente,
         empresa,
         km: ot.kmAlMomento ?? "",
-        falla: ot.solicitud.falla,
+        falla: fallaOt(ot),
         chofer: choferOt,
       };
-      const textoOt = [patente, empresa, ot.numeroOT, ot.solicitud.falla, choferOt, niveles.n1, niveles.n2, niveles.n3];
+      const textoOt = [patente, empresa, ot.numeroOT, fallaOt(ot), choferOt, niveles.n1, niveles.n2, niveles.n3];
       const enRango = (f: string) => (!desde || f >= desde) && (!hasta || f <= hasta);
 
       if (consolidado) {
@@ -957,7 +958,7 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
       ];
       if (!renglones.length) {
         renglones.push({
-          descripcion: ot.solicitud.falla,
+          descripcion: fallaOt(ot),
           taller: tallerOt,
           fecha: ot.cerradaAt ?? ot.createdAt,
           presupuesto: "",
@@ -2481,6 +2482,45 @@ router.post("/", authenticate, async (req: AuthedRequest, res) => {
     }
     console.error(err);
     res.status(500).json({ error: "Error al crear solicitud" });
+  }
+});
+
+/**
+ * Editar la falla de una OT (texto que cargó el chofer/empresa). Solo Vettore.
+ * OT normales: falla y detalle son el mismo texto → se actualizan los dos.
+ * Taller externo: falla guarda el concepto → solo se edita el detalle (comentario).
+ */
+router.patch("/:id/falla", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    if (!isInternalOpsRole(req.user!.rol)) {
+      res.status(403).json({ error: "Solo Vettore puede editar la falla" });
+      return;
+    }
+    const texto = String(req.body?.falla ?? "").trim();
+    if (!texto) {
+      res.status(400).json({ error: "La falla no puede quedar vacía" });
+      return;
+    }
+    if (texto.length > 2000) {
+      res.status(400).json({ error: "La falla es demasiado larga (máx. 2000 caracteres)" });
+      return;
+    }
+    const ot = await prisma.ordenTrabajo.findUnique({
+      where: { id: req.params.id },
+      select: { externo: true, solicitudTallerId: true },
+    });
+    if (!ot) {
+      res.status(404).json({ error: "OT no encontrada" });
+      return;
+    }
+    await prisma.solicitudTaller.update({
+      where: { id: ot.solicitudTallerId },
+      data: ot.externo ? { detalle: texto } : { falla: texto, detalle: texto },
+    });
+    res.json({ ok: true, falla: texto });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "No se pudo guardar la falla" });
   }
 });
 

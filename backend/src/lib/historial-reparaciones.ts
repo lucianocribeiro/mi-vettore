@@ -1,4 +1,5 @@
 import { prisma } from "./prisma.js";
+import { fallaOt } from "./falla-ot.js";
 import {
   categoriaEnRama,
   diagnosticoPathFromId,
@@ -193,7 +194,7 @@ export async function queryHistorialReparaciones(opts: {
         )?.chofer.nombre ??
         ot.solicitud.camioneta.asignaciones[0]?.chofer.nombre ??
         null,
-      falla: ot.solicitud.falla,
+      falla: fallaOt(ot),
       descripcion: descripciones.join(" · "),
       importe,
       tipo: i.tipo,

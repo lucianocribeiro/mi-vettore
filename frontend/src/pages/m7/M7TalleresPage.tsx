@@ -126,6 +126,8 @@ type OrdenTrabajo = {
   facturaPDF: string | null;
   trabajoDescripcion: string | null;
   sinPresupuesto?: boolean;
+  /** OT de taller externo (carga manual de Vettore). */
+  externo?: boolean;
   cerradaAt: string | null;
   createdAt?: string;
   /** Solo los pagos ya registrados (PAGADO) de la OT. */
@@ -996,8 +998,13 @@ export function M7TalleresPage() {
                     {ot.urgente ? " · urgente" : ""}
                   </div>
                   <h3 className="text-xl font-bold text-[var(--vl-heading)]">{ot.numeroOT}</h3>
-                  <p className="text-sm text-[var(--vl-text)]">{ot.solicitud.falla}</p>
-                  <p className="mt-1 text-xs text-[var(--vl-text-muted)]">{ot.solicitud.detalle}</p>
+                  <FallaOt
+                    ot={ot}
+                    token={token}
+                    editable={isOps(rol)}
+                    onSaved={replaceOt}
+                    onError={setError}
+                  />
                   <FechaSiniestro
                     ot={ot}
                     token={token}
@@ -3137,6 +3144,123 @@ function ItemsEditor({
 
 
 /** Fecha del siniestro de la OT: visible para todos, editable por Vettore. */
+/**
+ * "Falla" unificada: el texto con el que se describió el problema.
+ * En OT normales falla y detalle son el mismo texto; en taller externo la falla
+ * guarda el concepto (niveles) y el texto escrito está en detalle.
+ */
+function fallaDe(ot: OrdenTrabajo): string {
+  const falla = (ot.solicitud.falla ?? "").trim();
+  const detalle = (ot.solicitud.detalle ?? "").trim();
+  return ot.externo ? detalle || falla : falla || detalle;
+}
+
+function FallaOt({
+  ot,
+  token,
+  editable,
+  onSaved,
+  onError,
+}: {
+  ot: OrdenTrabajo;
+  token: string | null;
+  editable: boolean;
+  onSaved: (ot: OrdenTrabajo) => void;
+  onError: (msg: string | null) => void;
+}) {
+  const actual = fallaDe(ot);
+  const [editando, setEditando] = useState(false);
+  const [draft, setDraft] = useState(actual);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setDraft(actual);
+    setEditando(false);
+  }, [ot.id, actual]);
+
+  async function guardar() {
+    const texto = draft.trim();
+    if (!token || !texto) return;
+    if (texto === actual) {
+      setEditando(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiFetch(
+        `/api/talleres/${ot.id}/falla`,
+        { method: "PATCH", body: JSON.stringify({ falla: texto }) },
+        token
+      );
+      onSaved({
+        ...ot,
+        solicitud: ot.externo
+          ? { ...ot.solicitud, detalle: texto }
+          : { ...ot.solicitud, falla: texto, detalle: texto },
+      });
+      onError(null);
+      setEditando(false);
+    } catch (e) {
+      onError(e instanceof ApiError ? e.message : "No se pudo guardar la falla");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (editando) {
+    return (
+      <div className="mt-1">
+        <label className="text-xs font-semibold text-[var(--vl-text-muted)]">Falla</label>
+        <textarea
+          className="mt-1 w-full rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-page)] p-2 text-sm text-[var(--vl-text)]"
+          rows={3}
+          maxLength={2000}
+          value={draft}
+          disabled={saving}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <div className="mt-1 flex gap-3 text-xs font-medium">
+          <button
+            type="button"
+            disabled={saving || !draft.trim()}
+            onClick={() => void guardar()}
+            className="text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+          >
+            {saving ? "Guardando…" : "Guardar"}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setDraft(actual);
+              setEditando(false);
+            }}
+            className="text-[var(--vl-text-muted)] hover:underline"
+          >
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1">
+      <span className="text-xs font-semibold text-[var(--vl-text-muted)]">Falla: </span>
+      <span className="whitespace-pre-wrap text-sm text-[var(--vl-text)]">{actual || "—"}</span>
+      {editable && token && (
+        <button
+          type="button"
+          onClick={() => setEditando(true)}
+          className="ml-2 text-xs font-medium text-[#1e4080] underline-offset-2 hover:underline dark:text-sky-300"
+        >
+          Editar
+        </button>
+      )}
+    </div>
+  );
+}
+
 function FechaSiniestro({
   ot,
   token,
