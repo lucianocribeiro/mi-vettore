@@ -92,7 +92,7 @@ type OtItem = {
   categoriaDiagnostico?: { id: string; nombre: string; nivel: number; padreId: string | null } | null;
   clasificacion?: ClasificacionGasto | null;
   clasificacionOtro?: string | null;
-  /** Fecha de reparación del ítem (editable al cargarlo; por defecto hoy). */
+  /** Fecha de carga del ítem (ya no se pide: la fecha que vale es la de reparación de la OT). */
   fecha?: string | null;
 };
 
@@ -112,7 +112,7 @@ type OrdenTrabajo = {
   tallerAsignado: string | null;
   tallerProveedorId?: string | null;
   kmAlMomento?: number | null;
-  /** Fecha del siniestro (la que va al historial y a los Excel). */
+  /** Fecha de reparación de la OT (la única fecha; va al historial y a los Excel). Campo técnico: fechaSiniestro. */
   fechaSiniestro?: string | null;
   sugerenciaChofer?: string | null;
   sugerenciaArchivo?: string | null;
@@ -2864,7 +2864,6 @@ function ItemsEditor({
 }) {
   const [clasificacion, setClasificacion] = useState<ClasificacionGasto | "">("");
   const [clasificacionOtro, setClasificacionOtro] = useState("");
-  const [fecha, setFecha] = useState(todayInputDate);
   const [saving, setSaving] = useState(false);
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[]>([]);
   const allItems = (ot.items ?? [])
@@ -2936,7 +2935,6 @@ function ItemsEditor({
           importe: Number(imp),
           observacion: obs,
           tallerProveedorId: tallerId || undefined,
-          fecha: fecha || undefined,
           clasificacion: clasificacion || undefined,
           clasificacionOtro: clasificacion === "OTRO" ? clasificacionOtro : undefined,
         }),
@@ -2944,7 +2942,6 @@ function ItemsEditor({
       onSaved(updated);
       setDesc(""); setImp(""); setObs("");
       setClasificacion(""); setClasificacionOtro("");
-      setFecha(todayInputDate());
       return true;
     } catch (err) {
       onError?.(err instanceof ApiError ? err.message : "No se pudo guardar el ítem");
@@ -3025,7 +3022,6 @@ function ItemsEditor({
         <thead>
           <tr className="text-xs text-[var(--vl-text-muted)]">
             <th className="py-1 font-semibold">Descripción</th>
-            <th className="py-1 font-semibold">Fecha de reparación</th>
             <th className="py-1 font-semibold">Mano obra / Materiales</th>
             {!showSubtotales && <th className="py-1 font-semibold">Importe</th>}
             {!readOnly && <th className="py-1" />}
@@ -3035,7 +3031,7 @@ function ItemsEditor({
             <tbody key={g.nombre}>
               <tr>
                 <td
-                  colSpan={3 + (showSubtotales ? 0 : 1) + (readOnly ? 0 : 1)}
+                  colSpan={2 + (showSubtotales ? 0 : 1) + (readOnly ? 0 : 1)}
                   className="pb-1 pt-2"
                 >
                   <div className="flex items-center justify-between text-[11px] font-semibold">
@@ -3047,7 +3043,6 @@ function ItemsEditor({
               {g.items.map((i) => (
                 <tr key={i.id} className="border-t border-[var(--vl-card-border)]">
                   <td className="py-1">{i.descripcion}</td>
-                  <td>{fmtOtFechaLista(i.fecha ?? null)}</td>
                   <td>{clasifLabel(i)}</td>
                   {!showSubtotales && <td>{money(i.importe)}</td>}
                   {!readOnly && (
@@ -3074,15 +3069,6 @@ function ItemsEditor({
         </select>
         <input className="rounded-md border p-2 text-sm" placeholder="Descripción" value={desc} onChange={(e) => setDesc(e.target.value)} />
         <MoneyInput className="min-h-11 rounded-md border p-2 text-base font-medium" placeholder="Importe $" min={0} value={imp.trim() === "" ? null : Number(imp)} onChange={(n) => setImp(n == null ? "" : String(n))} />
-        <label className="text-xs text-[var(--vl-text-muted)] sm:col-span-2">
-          Fecha de reparación
-          <input
-            type="date"
-            className="mt-1 w-full rounded-md border p-2 text-sm text-[var(--vl-text)]"
-            value={fecha}
-            onChange={(e) => setFecha(e.target.value)}
-          />
-        </label>
         <select
           className="rounded-md border p-2 text-sm"
           value={clasificacion}
@@ -3143,7 +3129,7 @@ function ItemsEditor({
 }
 
 
-/** Fecha del siniestro de la OT: visible para todos, editable por Vettore. */
+/** Fecha de reparación de la OT (fechaSiniestro): visible para todos, editable por Vettore. */
 /**
  * "Falla" unificada: el texto con el que se describió el problema.
  * En OT normales falla y detalle son el mismo texto; en taller externo la falla
@@ -3292,7 +3278,7 @@ function FechaSiniestro({
       onError(null);
     } catch (e) {
       setDraft(actual);
-      onError(e instanceof ApiError ? e.message : "No se pudo guardar la fecha del siniestro");
+      onError(e instanceof ApiError ? e.message : "No se pudo guardar la fecha de reparación");
     } finally {
       setSaving(false);
     }
@@ -3300,7 +3286,7 @@ function FechaSiniestro({
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--vl-text-muted)]">
-      <span className="font-semibold">Fecha del siniestro:</span>
+      <span className="font-semibold">Fecha de reparación:</span>
       {editable && token ? (
         <input
           type="date"
@@ -3329,7 +3315,6 @@ function NuevaSolicitudForm({ onClose, onCreated }: { onClose: () => void; onCre
   const [kmDraft, setKmDraft] = useState("");
   const [habilitadaCircular, setHabilitadaCircular] = useState(true);
   const [esUrgente, setEsUrgente] = useState<boolean | null>(null);
-  const [sugerencia, setSugerencia] = useState("");
   const [fechaSiniestro, setFechaSiniestro] = useState(todayInputDate);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -3417,7 +3402,6 @@ function NuevaSolicitudForm({ onClose, onCreated }: { onClose: () => void; onCre
           habilitadaCircular,
           urgente: !habilitadaCircular || esUrgente === true,
           solicitante: esChofer ? "CHOFER" : "ADMINISTRATIVO",
-          sugerenciaChofer: sugerencia.trim() || undefined,
           fechaSiniestro: fechaSiniestro || undefined,
         }),
       }, token);
@@ -3504,7 +3488,7 @@ function NuevaSolicitudForm({ onClose, onCreated }: { onClose: () => void; onCre
         )}
 
         <label className="text-xs text-[var(--vl-text-muted)]">
-          Fecha del siniestro
+          Fecha de reparación
           <input
             type="date"
             className="mt-1 mb-3 w-full rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-page)] p-2 text-sm text-[var(--vl-text)]"
@@ -3621,7 +3605,6 @@ function NuevaSolicitudForm({ onClose, onCreated }: { onClose: () => void; onCre
             Urgencia máxima: la unidad no puede circular.
           </p>
         )}
-        <textarea rows={2} className="mb-3 w-full rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-page)] p-2 text-sm text-[var(--vl-text)]" placeholder="Sugerencia de taller (opcional)" value={sugerencia} onChange={(e) => setSugerencia(e.target.value)} />
         {err && <p className="mb-2 text-sm text-red-600">{err}</p>}
         <button type="button" disabled={saving || !puedeEnviar} onClick={() => void submit()} className="min-h-11 w-full rounded-md bg-slate-900 text-sm font-medium text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900">
           {saving ? "Enviando…" : "Crear solicitud"}

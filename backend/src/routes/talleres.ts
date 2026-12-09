@@ -555,7 +555,7 @@ router.get("/export", authenticate, async (req: AuthedRequest, res) => {
     const sheet = workbook.addWorksheet("Ordenes de trabajo");
     sheet.columns = [
       { header: "OT", key: "ot", width: 12 },
-      { header: "Fecha del siniestro", key: "fechaReparacion", width: 16 },
+      { header: "Fecha de reparación", key: "fechaReparacion", width: 16 },
       { header: "Patente", key: "patente", width: 12 },
       { header: "Empresa", key: "empresa", width: 24 },
       { header: "Estado unidad", key: "estadoUnidad", width: 16 },
@@ -585,7 +585,7 @@ router.get("/export", authenticate, async (req: AuthedRequest, res) => {
       if (estadoQ === "abierta" && ot.cerradaAt) continue;
       if (estadoQ === "cerrada" && !ot.cerradaAt) continue;
 
-      // La fecha que importa es la de la reparación cargada en los ítems (por defecto hoy, editable);
+      // La fecha que importa es la fecha de reparación de la OT (fechaSiniestro); OT viejas: la de sus ítems,
       // si la OT no tiene ninguna, la de cierre o la de creación.
       const fechaReparacion = (
         ot.fechaSiniestro ??
