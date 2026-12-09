@@ -516,6 +516,8 @@ async function syncEmpresasAbm(){
         tipoTransferencia:x.tipoTransferencia||p?.tipoTransferencia||'',
         id:x.id||p?.id,
         inhabilitada:!!x.inhabilitada,
+        // Chofer de Vettore: se liquida sin nafta ni taller (costo de Vettore).
+        esVettore:!!x.esVettore,
         abm:true
       });
     });
@@ -597,9 +599,11 @@ function calcEmp(p,k,ov,cache){
     r.viajes+=+f.viajes||0;
     factRukas+=+f.importe||0;
   });
-  (cache?cache.nafta:naftaGroups(p,'pend')).forEach(n=>{if(norm(n.empresa)===k)r.nafta.push({...n,inc:!exN.has(n.key)})});
-  Object.values(S.adel).forEach(a=>{if(a.deleted||a.fin||norm(a.empresa)!==k)return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
-  Object.values(S.tal).forEach(t=>{if(norm(t.empresa)===k&&t.fecha<=pEnd(p)&&!D.talLiq[t.id])r.tal.push({...t,inc:!exT.has(t.id)})});
+  // Choferes de Vettore: nafta y taller no se descuentan (quedan como costo de Vettore).
+  const vet=!!(EI()[k]||{}).esVettore;r.vettore=vet;
+  if(!vet)(cache?cache.nafta:naftaGroups(p,'pend')).forEach(n=>{if(norm(n.empresa)===k)r.nafta.push({...n,inc:!exN.has(n.key)})});
+  Object.values(S.adel).forEach(a=>{if(a.deleted||a.fin||norm(a.empresa)!==k)return;if(vet&&norm(a.tipo)===norm('Taller'))return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
+  if(!vet)Object.values(S.tal).forEach(t=>{if(norm(t.empresa)===k&&t.fecha<=pEnd(p)&&!D.talLiq[t.id])r.tal.push({...t,inc:!exT.has(t.id)})});
   const vh=vhEmp(k,pStart(p));
   Object.values(S.prest).forEach(l=>{if(norm(l.empresa)!==k||loanEstado(l)!=='Activo'||l.fecha>pEnd(p))return;const ac=loanAcum(l),saldo=Math.max(0,l.totalHs-ac);if(saldo<=0.0001)return;
     const h=ov.hs&&ov.hs[l.id]!=null?+ov.hs[l.id]:Math.min(l.cuotaHs,saldo);r.prest.push({id:l.id,concepto:l.concepto,horas:h,vh,importe:h*vh,acum:ac,total:l.totalHs,estado:loanEstado(l),inc:!exL.has(l.id)})});
@@ -1048,10 +1052,11 @@ function vDet(){
   const tb=(cols,rows,empty)=>rows.length?`<table><thead><tr>${cols.map(x=>`<th class="${x[1]||''}">${x[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:`<div class="empty">${empty||'Sin registros.'}</div>`;
   const e=EI()[k]||{};
   return `<div class="toolbar"><button class="btn sm" data-a="backPrev">← Previsualización ${pLabel(p)}</button><h2>${esc(r.empresa)}</h2><span class="mut small">${esc(e.division||'—')} · ${esc(e.tipoTransferencia||'—')} · Valor hora ${r.vh?fm(r.vh):'—'}</span><div class="sp"></div>${ro?estadoPago(r):''}</div>
+  ${e.esVettore?'<div class="alert info"><b>Chofer de Vettore:</b> la nafta y los adelantos de taller no se descuentan acá; quedan como costo de Vettore.</div>':''}
   ${ro?'':'<div class="alert info">Destildá los conceptos que no quieras descontar en esta liquidación: <b>quedan pendientes y pasan al período siguiente</b>.</div>'}
   <div class="grid2"><div>
    ${sec('Facturación',r.fact,tb([['Tipo'],['Concepto / archivo'],['Viajes','n'],['Horas','n'],['Importe','n']],r.factRows.map(f=>`<tr><td>${f.manual?'<span class="chip b">Adicional</span>':'Rukas'}</td><td>${f.manual?esc(f.concepto||'—'):esc(f.archivo||f.origen||'')}</td><td class="n">${f.manual?'—':fn(f.viajes)}</td><td class="n">${f.manual?'—':(r.vh?fn(f.importe/r.vh,1):'—')}</td><td class="n">${fm(f.importe)}</td></tr>`),'Sin facturación en el período.'),'')}
-   ${sec('Nafta',r.naftaT,tb([['',''],['Patente'],['Tipo'],['Quincena carga'],['Cargas','n'],['Litros','n'],['Importe','n']],r.nafta.map(n=>`<tr class="${ro||n.inc?'':'off'}"><td>${cb('exN',n.key||'',n.inc)}</td><td>${esc(n.patente)}</td><td><span class="chip ${n.tipo==='GNC'?'b':''}">${n.tipo}</span></td><td class="small">${(n.periodos||[]).map(x=>pLabel(x)+(x<p?' <span class="chip r">anterior</span>':'')).join(', ')||'—'}</td><td class="n">${n.cargas}</td><td class="n">${fn(n.litros,1)}</td><td class="n">${fm(n.importe)}</td></tr>`),'Sin consumos pendientes.'))}
+   ${sec('Nafta',r.naftaT,tb([['',''],['Patente'],['Tipo'],['Quincena carga'],['Cargas','n'],['Litros','n'],['Importe','n']],r.nafta.map(n=>`<tr class="${ro||n.inc?'':'off'}"><td>${cb('exN',n.key||'',n.inc)}</td><td>${esc(n.patente)}</td><td><span class="chip ${n.tipo==='GNC'?'b':''}">${n.tipo}</span></td><td class="small">${(n.periodos||[]).map(x=>pLabel(x)+(x<p?' <span class="chip r">anterior</span>':'')).join(', ')||'—'}</td><td class="n">${n.cargas}</td><td class="n">${fn(n.litros,1)}</td><td class="n">${fm(n.importe)}</td></tr>`),e.esVettore?'No se descuenta: costo de Vettore.':'Sin consumos pendientes.'))}
    ${sec('Descuentos',r.prestT,tb([['',''],['Descripción'],['Horas','n'],['Valor hora','n'],['Importe','n'],['Avance','n']],r.prest.map(x=>`<tr class="${ro||x.inc?'':'off'}"><td>${cb('exL',x.id,x.inc)}</td><td>${esc(x.concepto)}</td><td class="n">${ro?fn(x.horas,2):`<input class="sm" type="number" step="0.5" min="0" value="${x.horas}" data-a="hsL" data-id="${x.id}" data-ch="1">`}</td><td class="n">${fm(x.vh)}</td><td class="n">${fm(x.importe)}</td><td class="n">${fn(ro?x.acumDespues||0:x.acum+(x.inc?x.horas:0),1)} / ${fn(x.total,1)}</td></tr>`),'Sin descuentos vigentes.'))}
   </div><div>
    ${sec('Adelantos',r.adelT,tb([['',''],['Fecha'],['Concepto'],['Descripción'],['Cuota'],['Importe','n']],r.adel.map(a=>`<tr class="${ro||a.inc?'':'off'}"><td>${cb('exA',a.key||'',a.inc)}</td><td>${fD(a.fecha)}</td><td><span class="chip">${esc(a.tipo)}</span></td><td>${esc(a.desc)}</td><td class="small">${a.n}/${a.de} · ${pLabel(a.periodo)}${a.periodo<p?' <span class="chip r">vencida</span>':''}</td><td class="n">${fm(a.importe)}</td></tr>`),'Sin cuotas pendientes.'))}

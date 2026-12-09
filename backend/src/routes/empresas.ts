@@ -184,6 +184,7 @@ router.post("/", ...write, async (req, res) => {
         verMantenimiento: req.body?.verMantenimiento === true,
         verTaller: req.body?.verTaller === true,
         pideSenasa: req.body?.pideSenasa !== false,
+        esVettore: req.body?.esVettore === true,
       },
     });
       await tx.usuario.create({
@@ -237,6 +238,7 @@ router.put("/:id", ...write, async (req, res) => {
       verMantenimiento?: boolean;
       verTaller?: boolean;
       pideSenasa?: boolean;
+      esVettore?: boolean;
     } = {};
     if (req.body?.nombre !== undefined) data.nombre = String(req.body.nombre).trim();
     if (req.body?.cuit !== undefined) {
@@ -283,6 +285,9 @@ router.put("/:id", ...write, async (req, res) => {
     }
     if (req.body?.pideSenasa !== undefined) {
       data.pideSenasa = Boolean(req.body.pideSenasa);
+    }
+    if (req.body?.esVettore !== undefined) {
+      data.esVettore = Boolean(req.body.esVettore);
     }
     const item = await prisma.empresaTransporte.update({
       where: { id: req.params.id },

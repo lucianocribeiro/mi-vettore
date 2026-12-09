@@ -341,6 +341,9 @@ model EmpresaTransporte {
   verTaller              Boolean          @default(false)
   /// Si false, no se muestra ni se pide SENASA en las unidades de la empresa.
   pideSenasa             Boolean          @default(true)
+  /// Chofer de Vettore manejado como empresa: se liquida individualmente pero
+  /// sin nafta ni taller (quedan como costo de Vettore).
+  esVettore              Boolean          @default(false)
   createdAt              DateTime         @default(now())
   updatedAt              DateTime         @updatedAt
   asignaciones           AsignacionFlota[]

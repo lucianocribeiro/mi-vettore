@@ -265,6 +265,7 @@ router.get("/empresas", authenticate, async (req: AuthedRequest, res) => {
         divisionFacturacion: true,
         tipoTransferencia: true,
         inhabilitada: true,
+        esVettore: true,
       },
       orderBy: { nombre: "asc" },
       take: 5000,
@@ -284,6 +285,8 @@ router.get("/empresas", authenticate, async (req: AuthedRequest, res) => {
         tipoTransferencia: labelTipo(e.tipoTransferencia),
         /** true = inhabilitada (sigue listable); false = habilitada */
         inhabilitada: e.inhabilitada,
+        /** Chofer de Vettore: se liquida sin nafta ni taller (costo de Vettore). */
+        esVettore: e.esVettore,
       })),
     });
   } catch (err) {

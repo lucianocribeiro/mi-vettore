@@ -144,8 +144,9 @@ type AbmEmpresaAdvFilters = {
   multi: SiNo;
   unidades: "" | "con" | "sin";
   choferes: "" | "con" | "sin";
+  vettore?: SiNo;
 };
-const EMPTY_ABM_EMPRESA_ADV: AbmEmpresaAdvFilters = { estados: [], mantenimiento: "", taller: "", multi: "", unidades: "", choferes: "" };
+const EMPTY_ABM_EMPRESA_ADV: AbmEmpresaAdvFilters = { estados: [], mantenimiento: "", taller: "", multi: "", unidades: "", choferes: "", vettore: "" };
 
 function loadAdv<T extends object>(key: string, empty: T): T {
   try {
@@ -469,6 +470,7 @@ export function M5FichaPage() {
   const [fEmailChofer, setFEmailChofer] = useState("");
   const [fVerMant, setFVerMant] = useState(false);
   const [fVerTaller, setFVerTaller] = useState(false);
+  const [fEsVettore, setFEsVettore] = useState(false);
   const [fPideManipulacion, setFPideManipulacion] = useState(true);
   const [fPideSenasaUnidad, setFPideSenasaUnidad] = useState(true);
   const [fPideHomologacion, setFPideHomologacion] = useState(true);
@@ -734,6 +736,7 @@ export function M5FichaPage() {
     setFEmailChofer("");
     setFVerMant(false);
     setFVerTaller(false);
+    setFEsVettore(false);
     setFPideManipulacion(true);
     setFEstadoChofer("ACTIVO");
     setFCuit("");
@@ -798,6 +801,7 @@ export function M5FichaPage() {
     setFPasswordEmpresa("");
     setFVerMant(!!item.verMantenimiento);
     setFVerTaller(!!item.verTaller);
+    setFEsVettore(!!item.esVettore);
     setForm({ kind: "empresa", item });
   }
 
@@ -957,6 +961,7 @@ export function M5FichaPage() {
           password: fPasswordEmpresa || undefined,
           verMantenimiento: fVerMant,
           verTaller: fVerTaller,
+          esVettore: fEsVettore,
         };
         if (form.item) {
           const updated = await apiFetch<Empresa & { credencialTemporal?: string }>(
@@ -1426,7 +1431,7 @@ export function M5FichaPage() {
 
   const advEmpresaActivo = useMemo(() => {
     const a = advEmpresa.value;
-    return a.estados.length > 0 || !!a.mantenimiento || !!a.taller || !!a.multi || !!a.unidades || !!a.choferes;
+    return a.estados.length > 0 || !!a.mantenimiento || !!a.taller || !!a.multi || !!a.unidades || !!a.choferes || !!a.vettore;
   }, [advEmpresa.value]);
 
   const empresasFiltradas = useMemo(() => {
@@ -1445,6 +1450,7 @@ export function M5FichaPage() {
         (e) =>
           siNo(a.mantenimiento, e.verMantenimiento) &&
           siNo(a.taller, e.verTaller) &&
+          siNo(a.vettore ?? "", e.esVettore) &&
           siNo(a.multi, e.permiteMultiCamioneta) &&
           conSin(a.unidades, (e.unidades ?? []).filter((u) => u.estado !== "INACTIVA").length) &&
           conSin(a.choferes, (e.choferes ?? []).filter((c) => c.estado !== "INACTIVO").length)
@@ -2408,6 +2414,12 @@ export function M5FichaPage() {
                 opciones={[["", "Todas"], ["si", "Sí"], ["no", "No"]]}
               />
               <AdvOpciones
+                titulo="Chofer de Vettore"
+                value={advEmpresa.value.vettore ?? ""}
+                onChange={(v) => advEmpresa.setValue((a) => ({ ...a, vettore: v }))}
+                opciones={[["", "Todas"], ["si", "Sí"], ["no", "No"]]}
+              />
+              <AdvOpciones
                 titulo="Unidades"
                 value={advEmpresa.value.unidades}
                 onChange={(v) => advEmpresa.setValue((a) => ({ ...a, unidades: v }))}
@@ -2459,7 +2471,14 @@ export function M5FichaPage() {
                 : e.tipoTransferencia || "—";
             return [
               <div key={`emp-${e.id}`} className="min-w-[11rem]">
-                <div className="font-medium text-[var(--vl-heading)]">{e.nombre}</div>
+                <div className="font-medium text-[var(--vl-heading)]">
+                  {e.nombre}
+                  {e.esVettore && (
+                    <span className="ml-1.5 rounded bg-slate-900 px-1.5 py-0.5 align-middle text-[10px] font-semibold text-white dark:bg-slate-100 dark:text-slate-900">
+                      Vettore
+                    </span>
+                  )}
+                </div>
                 <div className="text-xs text-[var(--vl-text-muted)]">
                   {e.cuit || "Sin CUIT"}
                 </div>
@@ -3026,6 +3045,23 @@ export function M5FichaPage() {
                     onChange={(e) => setFVerTaller(e.target.checked)}
                   />
                   Taller
+                </label>
+              </Field>
+              <Field label="Vettore">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={fEsVettore}
+                    onChange={(e) => setFEsVettore(e.target.checked)}
+                  />
+                  <span>
+                    Chofer de Vettore
+                    <span className="block text-xs text-[var(--vl-text-muted)]">
+                      Se liquida igual que el resto pero sin nafta ni taller: esos
+                      gastos quedan como costo de Vettore.
+                    </span>
+                  </span>
                 </label>
               </Field>
               {!form.item && (

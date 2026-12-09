@@ -300,6 +300,8 @@ export type Empresa = {
   verTaller?: boolean;
   /** Si false, SENASA no se muestra en las unidades de la empresa. */
   pideSenasa?: boolean;
+  /** Chofer de Vettore manejado como empresa: se liquida sin nafta ni taller. */
+  esVettore?: boolean;
   choferes?: Array<{ id: string; nombre: string; apellido?: string; dni: string; estado: string }>;
   unidades?: Array<{ id: string; patente: string; estado: string }>;
 };
