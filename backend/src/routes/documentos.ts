@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { actualizarFichaDesdeDocumento } from "../lib/vencimientos-efectivos.js";
 import multer from "multer";
 import {
   EstadoValidacionDoc,
@@ -701,6 +702,7 @@ router.post("/:id/validar", authenticate, async (req: AuthedRequest, res) => {
         motivoRechazo,
       },
     });
+    await actualizarFichaDesdeDocumento(item);
     res.json(item);
   } catch {
     res.status(404).json({ error: "Documento no encontrado" });

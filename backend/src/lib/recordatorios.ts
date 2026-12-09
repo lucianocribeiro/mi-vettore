@@ -6,6 +6,7 @@ import {
 } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { sendMail } from "./mailer.js";
+import { masNueva, vencimientosDocsValidados } from "./vencimientos-efectivos.js";
 
 const DIAS_ALERTA = 30;
 
@@ -304,25 +305,28 @@ export async function runAlertasVencimientos() {
 
   let vtv = 0;
   let lic = 0;
+  // La ficha puede estar vieja si ya se validó la documentación renovada.
+  const docs = await vencimientosDocsValidados();
 
-  const unidades = await prisma.camioneta.findMany({
-    where: {
-      estado: { not: "FUERA_SERVICIO" },
-      vtbVencimiento: { not: null, lte: limite },
-    },
-    include: {
-      asignaciones: {
-        where: { periodoHasta: null },
-        include: { chofer: true },
-        take: 1,
+  const unidades = (
+    await prisma.camioneta.findMany({
+      where: { estado: { notIn: ["FUERA_SERVICIO", "INACTIVA"] } },
+      include: {
+        asignaciones: {
+          where: { periodoHasta: null },
+          include: { chofer: true },
+          take: 1,
+        },
       },
-    },
-  });
+    })
+  )
+    .map((u) => ({ ...u, vtvEfectiva: masNueva(u.vtbVencimiento, docs.vtv.get(u.id)) }))
+    .filter((u) => u.vtvEfectiva && u.vtvEfectiva <= limite);
 
   for (const u of unidades) {
     const ch = u.asignaciones[0]?.chofer;
     const email = ch?.email;
-    const venc = u.vtbVencimiento!.toISOString().slice(0, 10);
+    const venc = u.vtvEfectiva!.toISOString().slice(0, 10);
     const asunto = `[Vettore] VTV por vencer — ${u.patente}`;
     const cuerpo = `La unidad ${u.patente} tiene VTV con vencimiento ${venc}. Revisá en Mi Vettore.`;
     if (email) {
@@ -359,15 +363,12 @@ export async function runAlertasVencimientos() {
     vtv++;
   }
 
-  const choferes = await prisma.chofer.findMany({
-    where: {
-      estado: "ACTIVO",
-      licenciaVencimiento: { not: null, lte: limite },
-    },
-  });
+  const choferes = (await prisma.chofer.findMany({ where: { estado: "ACTIVO" } }))
+    .map((ch) => ({ ...ch, licEfectiva: masNueva(ch.licenciaVencimiento, docs.licencia.get(ch.id)) }))
+    .filter((ch) => ch.licEfectiva && ch.licEfectiva <= limite);
 
   for (const ch of choferes) {
-    const venc = ch.licenciaVencimiento!.toISOString().slice(0, 10);
+    const venc = ch.licEfectiva!.toISOString().slice(0, 10);
     const asunto = `[Vettore] Licencia por vencer — ${ch.nombre}`;
     const cuerpo = `La licencia de ${ch.nombre} vence el ${venc}.`;
     if (ch.email) {
