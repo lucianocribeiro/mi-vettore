@@ -6,7 +6,6 @@ import { ThemeToggle } from "./ThemeToggle";
 import {
   AlertCircle,
   AlertTriangle,
-  Clock,
   CreditCard,
   FileText,
   Folder,
@@ -94,16 +93,11 @@ const NAV: NavItem[] = [
         label: "Taller externo",
         dotClass: "bg-violet-400",
       },
-    ],
-  },
-  {
-    to: "/historial-talleres",
-    label: "Historial talleres",
-    sub: "Unidad / taller / $",
-    icon: Clock,
-    roles: [
-      "ADMINISTRADOR",
-      "OPERACIONES",
+      {
+        to: "/m7/historial",
+        label: "Historial de talleres",
+        roles: ["ADMINISTRADOR", "OPERACIONES"],
+      },
     ],
   },
   {

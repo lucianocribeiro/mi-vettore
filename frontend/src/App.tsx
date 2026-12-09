@@ -196,8 +196,10 @@ export default function App() {
                 </SugerenciasOnlyGate>
               }
             />
+            {/* Viejo link: ahora es un submódulo de Talleres. */}
+            <Route path="/historial-talleres" element={<Navigate to="/m7/historial" replace />} />
             <Route
-              path="/historial-talleres"
+              path="/m7/historial"
               element={
                 <SugerenciasOnlyGate>
                   <VettoreOpsGate>
