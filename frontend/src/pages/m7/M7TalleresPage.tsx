@@ -1346,6 +1346,7 @@ export function M7TalleresPage() {
                           </p>
                         ) : (
                         <div className="space-y-3">
+                          {!ocultarMontos && <DetallePorItem ot={ot} />}
                           {ot.sinPresupuesto ? (
                             <div className="rounded-lg border border-[var(--vl-card-border)] p-4">
                               <p className="text-xs font-semibold text-[var(--vl-heading)]">
@@ -3130,6 +3131,75 @@ function ItemsEditor({
 
 
 /** Fecha de reparación de la OT (fechaSiniestro): visible para todos, editable por Vettore. */
+/**
+ * Detalle ítem por ítem de la OT (cierre y OT cerradas): presupuesto original y factura.
+ * Igual que la cuenta corriente: el proveedor sin factura/rendición se factura por su
+ * presupuesto aprobado (importe ajustado).
+ */
+function DetallePorItem({ ot }: { ot: OrdenTrabajo }) {
+  const items = ot.items ?? [];
+  const prov = (i: OtItem) => i.tallerProveedorId || i.tallerNombre || "sin-proveedor";
+  const gastos = items.filter((i) => i.tipo === "FACTURA" || i.tipo === "RENDICION");
+  const presupuestos = items.filter((i) => i.tipo === "PRESUPUESTO" && i.aprobado);
+  const conFactura = new Set(gastos.map(prov));
+  const filas = [
+    ...presupuestos.map((i) => ({
+      id: i.id,
+      taller: i.tallerNombre || "—",
+      descripcion: i.adicionalAjuste ? `${i.descripcion} (adicional)` : i.descripcion,
+      presupuesto: i.adicionalAjuste ? null : i.importeOriginal ?? i.importe,
+      factura: conFactura.has(prov(i)) ? null : i.importe,
+    })),
+    ...gastos.map((i) => ({
+      id: i.id,
+      taller: i.tallerNombre || "—",
+      descripcion: i.tipo === "RENDICION" ? `${i.descripcion} (rendición)` : i.descripcion,
+      presupuesto: null as number | null,
+      factura: i.importe as number | null,
+    })),
+  ];
+  const totP = filas.reduce((a, f) => a + (f.presupuesto ?? 0), 0);
+  const totF = filas.reduce((a, f) => a + (f.factura ?? 0), 0);
+  return (
+    <div className="rounded-lg border border-[var(--vl-card-border)] p-4">
+      <p className="text-xs font-semibold text-[var(--vl-heading)]">Detalle por ítem</p>
+      {filas.length === 0 ? (
+        <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+          Sin ítems cargados. Para cerrar la OT hace falta la factura.
+        </p>
+      ) : (
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[var(--vl-text-muted)]">
+                <th className="py-1 pr-2 font-semibold">Taller</th>
+                <th className="py-1 pr-2 font-semibold">Descripción</th>
+                <th className="py-1 pr-2 text-right font-semibold">Presupuesto</th>
+                <th className="py-1 text-right font-semibold">Factura</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((f) => (
+                <tr key={f.id} className="border-t border-[var(--vl-card-border)]">
+                  <td className="py-1 pr-2">{f.taller}</td>
+                  <td className="py-1 pr-2">{f.descripcion}</td>
+                  <td className="py-1 pr-2 text-right">{f.presupuesto != null ? money(f.presupuesto) : "—"}</td>
+                  <td className="py-1 text-right">{f.factura != null ? money(f.factura) : "—"}</td>
+                </tr>
+              ))}
+              <tr className="border-t-2 border-[var(--vl-card-border)] font-semibold">
+                <td className="py-1 pr-2" colSpan={2}>Total</td>
+                <td className="py-1 pr-2 text-right">{totP > 0 ? money(totP) : "—"}</td>
+                <td className="py-1 text-right">{money(totF)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * "Falla" unificada: el texto con el que se describió el problema.
  * En OT normales falla y detalle son el mismo texto; en taller externo la falla

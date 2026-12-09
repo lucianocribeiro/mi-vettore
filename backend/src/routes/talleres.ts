@@ -883,6 +883,13 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
 
       const gastos = ot.items.filter((i) => esGasto(i.tipo));
       const presupuestos = ot.items.filter((i) => i.tipo === "PRESUPUESTO" && i.aprobado);
+      // Igual que la cuenta corriente al cerrar: el proveedor sin factura/rendición se factura
+      // por su presupuesto aprobado (con el importe ajustado en la etapa de ajuste).
+      const provDe = (i: { tallerProveedorId: string | null; tallerNombre: string }) =>
+        i.tallerProveedorId || i.tallerNombre || "sin-proveedor";
+      const provConFactura = new Set(gastos.map(provDe));
+      const facturaDePresupuesto = (i: (typeof presupuestos)[number]) =>
+        provConFactura.has(provDe(i)) ? null : Number(i.importe) || 0;
       // Taller de la OT: el del proveedor/asignado, o el de cualquier ítem (presupuestos incluidos).
       const tallerOt =
         ot.tallerProveedor?.razonSocial ||
@@ -931,22 +938,22 @@ router.get("/historial/export", authenticate, async (req: AuthedRequest, res) =>
           continue;
         }
         // Importe de la OT: lo facturado; si no hay factura, lo presupuestado aprobado; si no, el valor final.
-        const importe = gastos.length
-          ? gastos.reduce((s, i) => s + (Number(i.importe) || 0), 0)
-          : presupuestos.length
-            ? presupuestos.reduce((s, i) => s + (Number(i.importe) || 0), 0)
-            : Number(ot.valorFinal) || 0;
+        const facturado =
+          gastos.reduce((s, i) => s + (Number(i.importe) || 0), 0) +
+          presupuestos.reduce((s, i) => s + (facturaDePresupuesto(i) ?? 0), 0);
+        const importe = gastos.length || presupuestos.length ? facturado : Number(ot.valorFinal) || 0;
         sheet.addRow({ ...base, fecha, importe, ...niveles });
         continue;
       }
 
       const renglones: Array<{ descripcion: string; taller: string; fecha: Date | null; presupuesto: number | ""; factura: number | "" }> = [
+        // Presupuesto por presupuesto: original (antes del ajuste); los adicionales no tenían presupuesto.
         ...presupuestos.map((i) => ({
-          descripcion: i.descripcion,
+          descripcion: i.adicionalAjuste ? i.descripcion + " (adicional)" : i.descripcion,
           taller: tallerDe(i),
           fecha: i.fecha,
-          presupuesto: Number(i.importe) || 0,
-          factura: "" as const,
+          presupuesto: i.adicionalAjuste ? ("" as const) : Number(i.importeOriginal ?? i.importe) || 0,
+          factura: facturaDePresupuesto(i) ?? ("" as const),
         })),
         ...gastos.map((i) => ({
           descripcion: i.descripcion,
@@ -3205,6 +3212,23 @@ router.post("/:id/cerrar", authenticate, async (req: AuthedRequest, res) => {
     const errConcepto = errorConceptosObligatorios(ot);
     if (errConcepto) {
       res.status(400).json({ error: errConcepto });
+      return;
+    }
+
+    // Toda OT se cierra con factura (con o sin presupuesto): facturas/rendiciones o el
+    // presupuesto aprobado con su importe ajustado (lo que va a la cuenta corriente).
+    const montoFactura = ot.items
+      .filter(
+        (i) =>
+          i.tipo === "FACTURA" ||
+          i.tipo === "RENDICION" ||
+          (i.tipo === "PRESUPUESTO" && i.aprobado)
+      )
+      .reduce((s, i) => s + (Number(i.importe) || 0), 0);
+    if (montoFactura <= 0) {
+      res.status(400).json({
+        error: "Para cerrar la OT cargá la factura (importe mayor a 0), con o sin presupuesto.",
+      });
       return;
     }
 
