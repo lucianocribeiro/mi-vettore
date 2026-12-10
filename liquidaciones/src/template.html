@@ -40,7 +40,9 @@ html,body{margin:0;height:auto!important;min-height:0;overflow:visible!important
 .toolbar{gap:8px;flex-wrap:wrap}
 .toolbar .grow{min-width:140px}
 /* Tablas: solo scroll horizontal (evita 2ª barra vertical). */
-.tw{max-width:100%;overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+/* Alto máximo = pantalla visible, con scroll propio: la barra horizontal queda siempre a la vista
+   (no hay que bajar hasta el final) y el encabezado queda fijo. --tw-max lo calcula setTwMax(). */
+.tw{max-width:100%;overflow:auto;max-height:var(--tw-max,none);-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .role[data-locked="1"]{display:none!important}
 @media (max-width:900px){
   .content{padding:8px 8px 96px}
@@ -535,6 +537,15 @@ function formConvertirNegativo(){
 }
 
 /* ================= SHELL ================= */
+/** Alto visible de la pantalla de Mi Vettore (el iframe crece con el contenido, su propio alto no sirve). */
+function setTwMax(){
+  try{
+    const ph=parent!==window?parent.innerHeight:window.innerHeight;
+    document.documentElement.style.setProperty('--tw-max',Math.max(320,ph-150)+'px');
+  }catch(e){}
+}
+setTwMax();
+try{(parent!==window?parent:window).addEventListener('resize',()=>{setTwMax();notifyParentHeight()})}catch(e){}
 function notifyParentHeight(){
   try{
     const root=document.querySelector('.app')||document.body;
