@@ -182,6 +182,8 @@ const EI=()=>{if(!EI.c){EI.c={};S.empresas.forEach(e=>EI.c[norm(e.nombre)]=e)}re
 const canon=n=>{const e=EI()[norm(n)];return e?e.nombre:String(n).trim()};
 function valorHora(div,f){const c=S.valores.filter(v=>v.division===div&&(!v.desde||v.desde<=f)&&(!v.hasta||v.hasta>=f)).sort((a,b)=>(b.desde||'').localeCompare(a.desde||''));return c[0]?+c[0].valor:0}
 const vhEmp=(k,f)=>{const e=EI()[k];return e?valorHora(e.division,f):0};
+/** Solo para mostrar equivalencias (no afecta cálculos): si no hay valor hora a esa fecha, usa el más cercano de la división. */
+function vhEmpRef(k,f){const e=EI()[k];if(!e||!e.division)return 0;const v=valorHora(e.division,f);if(v)return v;const c=S.valores.filter(x=>x.division===e.division&&+x.valor>0).sort((a,b)=>(a.desde||'').localeCompare(b.desde||''));if(!c.length)return 0;const antes=c.filter(x=>!x.desde||x.desde<=f);return +(antes.length?antes[antes.length-1]:c[0]).valor}
 const divisiones=()=>[...new Set((S.catalogos?.divisiones||[]).concat(S.valores.map(v=>v.division)).concat(S.empresas.map(e=>e.division)).filter(Boolean))].sort();
 function ownerOf(pat,f){const p=B.patentes.find(p=>p.patente===pat&&(!p.desde||p.desde<=f)&&(!p.hasta||p.hasta>=f));return p?p.empresa:''}
 const tipoComb=prod=>/GAS NATURAL|GNC/i.test(String(prod||''))?'GNC':'Nafta';
@@ -586,7 +588,7 @@ function prestRows(k){
     const cs=a.cuotas||[],pc=cs.filter(c=>!cuotaState(a,c)).sort((x,y)=>String(x.periodo||'').localeCompare(String(y.periodo||''))||(+x.n||0)-(+y.n||0));
     const pend=sum(pc,'importe'),saldo=a.fin?0:pend,tot=+a.importe||sum(cs,'importe');
     const kE=norm(a.empresa);
-    R.push({kind:'sin',id:a.id,fecha:a.fecha,vhSol:vhEmp(kE,a.fecha),vh:vhEmp(kE,hoy),empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:!a.fin&&pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-pend),tot,saldo,saldoHoy:saldo,nPend:a.fin?0:pc.length,nTot:cs.length,active:!a.fin&&pc.length>0,st:!a.fin&&pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:!a.fin&&cs.every(c=>!cuotaState(a,c)),fin:a.fin||null})});
+    R.push({kind:'sin',id:a.id,fecha:a.fecha,vhSol:vhEmpRef(kE,a.fecha),vh:vhEmpRef(kE,hoy),sinDiv:!(EI()[kE]||{}).division,empresa:a.empresa,tipo:a.tipo||'',desc:a.desc||'',patente:a.patente||'',monto:tot,cuota:!a.fin&&pc.length?+pc[0].importe||0:0,pag:Math.max(0,tot-pend),tot,saldo,saldoHoy:saldo,nPend:a.fin?0:pc.length,nTot:cs.length,active:!a.fin&&pc.length>0,st:!a.fin&&pc.length?'Activo':'Finalizado',canEdit:saldo>0,canDel:!a.fin&&cs.every(c=>!cuotaState(a,c)),fin:a.fin||null})});
   if(k!=='sin')Object.values(S.prest).filter(l=>!l.deleted).forEach(l=>{
     const vh=vhEmp(norm(l.empresa),hoy),ac=loanAcum(l),tot=+l.totalHs||0,saldo=l.fin?0:Math.max(0,tot-ac),st=loanEstado(l);
     R.push({kind:'con',id:l.id,fecha:l.fecha,vhSol:+l.vhSol||0,empresa:l.empresa,tipo:l.tipo||'',desc:l.concepto||'',patente:l.patente||'',monto:tot*(+l.vhSol||0),hs:tot,vh,cuota:Math.min(+l.cuotaHs||0,saldo),pag:ac,tot,saldo,saldoHoy:saldo*vh,active:st!=='Finalizado',st,fin:l.fin||null})});
@@ -604,11 +606,13 @@ function prestRow(x){
   const con=x.kind==='con',pct=prestPct(x),no='<span class="mut">—</span>';
   /** Sin actualización: equivalente en horas (gris) al valor hora indicado. */
   const enHs=(monto,vh,t)=>vh>0?`<div class="subt" title="${t}">≈ ${fn(monto/vh,1)} hs</div>`:'';
+  /** Sin valor hora no se puede convertir: se avisa una sola vez (en Monto). */
+  const sinVh=!con&&!(x.vhSol>0)?`<div class="subt" title="${x.sinDiv?'La empresa no tiene división cargada en el ABM':'La división no tiene valor hora cargado'}">sin valor hora</div>`:'';
   return `<tr><td>${fD(x.fecha)}${con?`<div class="subt">VH ${fm(x.vhSol)}</div>`:''}</td><td class="name">${esc(x.empresa)}</td><td>${x.tipo?`<span class="chip">${esc(x.tipo)}</span>`:no}</td><td>${esc(x.desc)}</td>
-   <td class="n">${con?`<span class="mut" title="Horas solicitadas × valor hora de la solicitud">${fm(x.monto)}</span><div class="subt">equiv. a la solicitud</div>`:`${fm(x.monto)}${enHs(x.monto,x.vhSol,'Monto ÷ valor hora a la fecha de carga')}`}</td>
+   <td class="n">${con?`<span class="mut" title="Horas solicitadas × valor hora de la solicitud">${fm(x.monto)}</span><div class="subt">equiv. a la solicitud</div>`:`${fm(x.monto)}${enHs(x.monto,x.vhSol,'Monto ÷ valor hora a la fecha de carga')||sinVh}`}</td>
    <td class="n">${con?`<b>${fn(x.hs,1)} hs</b>`:no}</td><td class="n">${con?fm(x.vh):no}</td>
    <td class="n">${con?`${fn(x.cuota,1)} hs<div class="subt">${fm(x.cuota*x.vh)}</div>`:x.nPend?`${fm(x.cuota)}${enHs(x.cuota,x.vh,'Cuota ÷ valor hora vigente')}`:no}</td>
-   <td class="n" style="white-space:nowrap">${con?`${fn(x.pag,1)} / ${fn(x.tot,1)} hs`:`${fm(x.pag)} / ${fm(x.tot)}`}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div><div class="subt">${fn(pct,0)}%</div></td>
+   <td class="n" style="white-space:nowrap">${con?`${fn(x.pag,1)} / ${fn(x.tot,1)} hs`:`${fm(x.pag)} / ${fm(x.tot)}${x.pag>0?enHs(x.pag,x.vh,'Pagado ÷ valor hora vigente').replace('≈ ','≈ pagado '):''}`}<div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div><div class="subt">${fn(pct,0)}%</div></td>
    <td class="n">${con?`${fn(x.saldo,1)} hs<div class="subt">${fm(x.saldo*x.vh)}</div>`:`${fmz(x.saldo)}${x.saldo>0?enHs(x.saldo,x.vh,'Saldo ÷ valor hora vigente'):''}<div class="subt">${x.nPend}/${x.nTot} cuotas</div>`}</td>
    <td><span class="chip ${x.st==='Finalizado'?'g':x.st==='Refinanciado'?'w':''}">${esc(x.st)}</span></td><td>${x.patente?esc(x.patente):no}</td>
    <td style="white-space:nowrap">${[
