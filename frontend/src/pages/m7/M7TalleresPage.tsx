@@ -75,6 +75,25 @@ const CLASIFICACION_LABEL: Record<ClasificacionGasto, string> = {
   OTRO: "Otro (especificar)",
 };
 
+/**
+ * Fecha de reparación de la OT (YYYY-MM-DD), igual que el Excel: la fecha de la OT;
+ * OT viejas: la más reciente de sus ítems; si no, la de cierre o la de creación.
+ */
+function fechaReparacionOt(o: {
+  fechaSiniestro?: string | null;
+  items?: { fecha?: string | null }[];
+  cerradaAt: string | null;
+  createdAt?: string;
+}): string {
+  const items = (o.items ?? [])
+    .map((i) => i.fecha)
+    .filter((d): d is string => !!d)
+    .sort()
+    .reverse();
+  const f = o.fechaSiniestro ?? items[0] ?? o.cerradaAt ?? o.createdAt ?? "";
+  return f ? String(f).slice(0, 10) : "";
+}
+
 type OtItem = {
   id: string;
   tipo: "PRESUPUESTO" | "FACTURA" | "RENDICION";
@@ -422,9 +441,15 @@ export function M7TalleresPage() {
       if (tallerQ && !otTallerNombre(o).toLowerCase().includes(tallerQ)) {
         return false;
       }
+      if (filtroDesde || filtroHasta) {
+        const f = fechaReparacionOt(o);
+        if (!f) return false;
+        if (filtroDesde && f < filtroDesde) return false;
+        if (filtroHasta && f > filtroHasta) return false;
+      }
       return true;
     });
-  }, [ots, filtroEstado, filtroPatente, filtroEmpresa, filtroTaller]);
+  }, [ots, filtroEstado, filtroPatente, filtroEmpresa, filtroTaller, filtroDesde, filtroHasta]);
 
   useEffect(() => {
     if (visibleOts.length === 0) {
@@ -812,7 +837,7 @@ export function M7TalleresPage() {
                     {isOps(rol) && (
                       <div className="grid grid-cols-2 gap-1.5">
                         <label className="block text-[10px] text-[var(--vl-text-muted)]">
-                          Desde (Excel)
+                          Desde (reparación)
                           <input
                             type="date"
                             value={filtroDesde}
@@ -821,7 +846,7 @@ export function M7TalleresPage() {
                           />
                         </label>
                         <label className="block text-[10px] text-[var(--vl-text-muted)]">
-                          Hasta (Excel)
+                          Hasta (reparación)
                           <input
                             type="date"
                             value={filtroHasta}
