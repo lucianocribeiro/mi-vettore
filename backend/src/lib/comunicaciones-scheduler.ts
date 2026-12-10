@@ -1,6 +1,17 @@
 import cron from "node-cron";
 import { TipoComunicacion } from "@prisma/client";
 import { runComunicacion } from "./comunicaciones.js";
+import { autoEnviosActivos } from "./comunicaciones-auto.js";
+
+/** Corre el envío solo si Vettore activó los envíos automáticos (Comunicaciones → Agenda ops). */
+function siActivo(fn: () => void): void {
+  void autoEnviosActivos()
+    .then((activo) => {
+      if (activo) fn();
+      else console.log("[comunicaciones] envío automático omitido: apagado");
+    })
+    .catch((err) => console.error("[comunicaciones] no se pudo leer el interruptor", err));
+}
 import {
   runAlertasDocumentos,
   runAlertasVencimientos,
@@ -43,11 +54,12 @@ export function startComunicacionesScheduler(): void {
     }
     cron.schedule(
       job.expr,
-      () => {
-        void runComunicacion(job.tipo).catch((err) =>
-          console.error(`[comunicaciones] error ${job.label}`, err)
-        );
-      },
+      () =>
+        siActivo(() => {
+          void runComunicacion(job.tipo).catch((err) =>
+            console.error(`[comunicaciones] error ${job.label}`, err)
+          );
+        }),
       { timezone: tz }
     );
     console.log(`[comunicaciones] programado ${job.label} (${job.expr}) TZ=${tz}`);
@@ -56,7 +68,7 @@ export function startComunicacionesScheduler(): void {
   if (cron.validate("0 8 * * 1")) {
     cron.schedule(
       "0 8 * * 1",
-      () => {
+      () => siActivo(() => {
         void runRecordatorioKm().catch((err) =>
           console.error("[comunicaciones] error recordatorio km", err)
         );
@@ -66,7 +78,7 @@ export function startComunicacionesScheduler(): void {
         void runAlertaServicioKm().catch((err) =>
           console.error("[comunicaciones] error alerta servicio km", err)
         );
-      },
+      }),
       { timezone: tz }
     );
     console.log(`[comunicaciones] programado recordatorio km lunes 08:00 TZ=${tz}`);
@@ -75,14 +87,14 @@ export function startComunicacionesScheduler(): void {
   if (cron.validate("30 8 * * *")) {
     cron.schedule(
       "30 8 * * *",
-      () => {
+      () => siActivo(() => {
         void runAlertasVencimientos().catch((err) =>
           console.error("[comunicaciones] error alertas vencimientos", err)
         );
         void runAlertasDocumentos().catch((err) =>
           console.error("[comunicaciones] error alertas documentos", err)
         );
-      },
+      }),
       { timezone: tz }
     );
     console.log(`[comunicaciones] programado alertas VTV/licencia/docs 08:30 diario TZ=${tz}`);
@@ -112,7 +124,7 @@ export function startComunicacionesScheduler(): void {
   if (cron.validate("0 17 * * 1-5")) {
     cron.schedule(
       "0 17 * * 1-5",
-      () => {
+      () => siActivo(() => {
         void runReporteInhabilitadosManana()
           .then((r) =>
             console.log(
@@ -122,7 +134,7 @@ export function startComunicacionesScheduler(): void {
           .catch((err) =>
             console.error("[inhabilitaciones] error reporte mañana", err)
           );
-      },
+      }),
       { timezone: tz }
     );
     console.log(

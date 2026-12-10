@@ -51,6 +51,8 @@ type Meta = {
   formCambiosUrl: string;
   coberturaHoy: { label: string; esViernes: boolean };
   cronEnabled: boolean;
+  /** Interruptor de envíos automáticos (Agenda ops). Apagado por defecto. */
+  autoEnvios?: { activo: boolean; updatedAt: string | null; updatedBy: string | null };
   timezone: string;
   tipos: Array<{ value: TipoComunicacion; label: string }>;
 };
@@ -331,6 +333,27 @@ export function M3ComunicacionesPage() {
       await load();
     } catch (err) {
       alert(err instanceof ApiError ? err.message : "No se pudo disparar");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cambiarAutoEnvios(activo: boolean) {
+    if (!token) return;
+    const msg = activo
+      ? "¿Activar los envíos automáticos? Se van a mandar solos los resúmenes diarios, los recordatorios de km y las alertas de vencimientos y documentación."
+      : "¿Apagar los envíos automáticos? Los mails van a salir solo con los botones de esta pantalla.";
+    if (!window.confirm(msg)) return;
+    setBusy("auto");
+    try {
+      const estado = await apiFetch<NonNullable<Meta["autoEnvios"]>>(
+        "/api/comunicaciones/auto",
+        { method: "PUT", body: JSON.stringify({ activo }) },
+        token
+      );
+      setMeta((m) => (m ? { ...m, autoEnvios: estado } : m));
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "No se pudo guardar");
     } finally {
       setBusy(null);
     }
@@ -686,6 +709,62 @@ export function M3ComunicacionesPage() {
 
       {!loading && tab === "agenda" && (
         <div>
+          {meta && (
+            <div
+              className={`mb-4 rounded-xl border p-4 ${
+                meta.autoEnvios?.activo
+                  ? "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30"
+                  : "border-[var(--vl-card-border)] bg-[var(--vl-card)]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--vl-heading)]">
+                    Envíos automáticos:{" "}
+                    {meta.autoEnvios?.activo ? (
+                      <span className="text-emerald-700 dark:text-emerald-400">activados</span>
+                    ) : (
+                      <span className="text-[var(--vl-text-muted)]">apagados</span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--vl-text-muted)]">
+                    Resúmenes de lunes a viernes (9, 12 y 15 h), recordatorio de km los lunes, alertas
+                    de vencimientos y documentación todos los días, y reporte de inhabilitados de
+                    mañana (17 h). Apagados, los mails salen solo con los botones de abajo.
+                  </p>
+                  {!meta.smtpConfigurado && (
+                    <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+                      El correo todavía no está configurado: aunque estén activados, no sale ningún mail.
+                    </p>
+                  )}
+                  {meta.autoEnvios?.updatedAt && (
+                    <p className="mt-1 text-[11px] text-[var(--vl-text-muted)]">
+                      Último cambio: {new Date(meta.autoEnvios.updatedAt).toLocaleString("es-AR")}
+                      {meta.autoEnvios.updatedBy ? ` · ${meta.autoEnvios.updatedBy}` : ""}
+                    </p>
+                  )}
+                </div>
+                {canTrigger && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void cambiarAutoEnvios(!meta.autoEnvios?.activo)}
+                    className={`shrink-0 rounded-md px-4 py-2 text-xs font-semibold disabled:opacity-50 ${
+                      meta.autoEnvios?.activo
+                        ? "border border-[var(--vl-card-border)] bg-[var(--vl-card)] text-[var(--vl-text)]"
+                        : "bg-emerald-600 text-white hover:bg-emerald-700"
+                    }`}
+                  >
+                    {busy === "auto"
+                      ? "Guardando…"
+                      : meta.autoEnvios?.activo
+                        ? "Apagar"
+                        : "Activar envíos automáticos"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="mb-4 flex flex-wrap gap-2">
             {canTrigger &&
               (["RESUMEN_09", "OFERTA_12", "CONFIRMACION_15"] as TipoComunicacion[]).map(

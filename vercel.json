@@ -26,6 +26,30 @@
     {
       "path": "/api/cron/inhabilitaciones",
       "schedule": "5 3 * * *"
+    },
+    {
+      "path": "/api/cron/comunicaciones/resumen",
+      "schedule": "0 12 * * 1-5"
+    },
+    {
+      "path": "/api/cron/comunicaciones/oferta",
+      "schedule": "0 15 * * 1-5"
+    },
+    {
+      "path": "/api/cron/comunicaciones/confirmacion",
+      "schedule": "0 18 * * 1-5"
+    },
+    {
+      "path": "/api/cron/comunicaciones/km",
+      "schedule": "0 11 * * 1"
+    },
+    {
+      "path": "/api/cron/comunicaciones/vencimientos",
+      "schedule": "30 11 * * *"
+    },
+    {
+      "path": "/api/cron/comunicaciones/inhabilitados-manana",
+      "schedule": "0 20 * * 1-5"
     }
   ],
   "headers": [
@@ -51,15 +75,21 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": { "service": "backend" }
+      "destination": {
+        "service": "backend"
+      }
     },
     {
       "source": "/uploads/(.*)",
-      "destination": { "service": "backend" }
+      "destination": {
+        "service": "backend"
+      }
     },
     {
       "source": "/(.*)",
-      "destination": { "service": "frontend" }
+      "destination": {
+        "service": "frontend"
+      }
     }
   ]
 }

@@ -19,6 +19,7 @@ import {
   runRecordatorioKm,
 } from "../lib/recordatorios.js";
 import { isInternalOpsRole } from "../lib/roles.js";
+import { getAutoEnvios, setAutoEnvios } from "../lib/comunicaciones-auto.js";
 import { sendExcel } from "../lib/excel-export.js";
 
 const router = Router();
@@ -107,12 +108,28 @@ router.get("/meta", authenticate, async (req: AuthedRequest, res) => {
     formCambiosUrl: formCambiosUrl(),
     coberturaHoy: cob,
     cronEnabled: process.env.COMUNICACIONES_CRON_ENABLED !== "false",
+    autoEnvios: await getAutoEnvios(),
     timezone: process.env.COMUNICACIONES_TZ || "America/Argentina/Buenos_Aires",
     tipos: Object.values(TipoComunicacion).map((t) => ({
       value: t,
       label: tipoLabel(t),
     })),
   });
+});
+
+/** Interruptor de envíos automáticos (lo maneja Vettore). */
+router.put("/auto", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    if (!requireTrigger(req, res)) return;
+    if (typeof req.body?.activo !== "boolean") {
+      res.status(400).json({ error: "activo debe ser true o false" });
+      return;
+    }
+    res.json(await setAutoEnvios(req.body.activo, req.user!));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "No se pudo guardar" });
+  }
 });
 
 /** Destinatarios con mail en la base (empresas + choferes), filtrable por empresa. */
