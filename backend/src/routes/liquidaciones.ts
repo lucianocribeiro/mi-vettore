@@ -295,4 +295,56 @@ router.get("/empresas", authenticate, async (req: AuthedRequest, res) => {
   }
 });
 
+/**
+ * Patentes reales del ABM con su empresa por período (para asignar la nafta).
+ * Por unidad: un período por empresa según las asignaciones de flota y, al final,
+ * la empresa actual de la unidad sin fechas (cubre el resto). Liquidaciones toma
+ * el primer período que contiene la fecha, así que el orden importa.
+ */
+router.get("/patentes", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    if (!requireOps(req, res)) return;
+    const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    const cams = await prisma.camioneta.findMany({
+      select: {
+        patente: true,
+        empresa: { select: { nombre: true } },
+        asignaciones: {
+          select: { periodoDesde: true, periodoHasta: true, empresa: { select: { nombre: true } } },
+        },
+      },
+      take: 10000,
+    });
+    const items: Array<{ patente: string; empresa: string; desde: string | null; hasta: string | null }> = [];
+    for (const c of cams) {
+      const patente = String(c.patente || "").toUpperCase().trim();
+      if (!patente) continue;
+      const porEmpresa = new Map<string, { desde: Date; hasta: Date | null }>();
+      for (const a of c.asignaciones) {
+        const nombre = a.empresa?.nombre;
+        if (!nombre) continue;
+        const prev = porEmpresa.get(nombre);
+        if (!prev) {
+          porEmpresa.set(nombre, { desde: a.periodoDesde, hasta: a.periodoHasta });
+        } else {
+          if (a.periodoDesde < prev.desde) prev.desde = a.periodoDesde;
+          prev.hasta = !prev.hasta || !a.periodoHasta ? null : a.periodoHasta > prev.hasta ? a.periodoHasta : prev.hasta;
+        }
+      }
+      const actual = c.empresa?.nombre ?? "";
+      // Períodos de otras empresas primero (históricos), después el de la actual.
+      const orden = [...porEmpresa.entries()].sort(([a], [b]) => (a === actual ? 1 : 0) - (b === actual ? 1 : 0));
+      for (const [empresa, p] of orden) {
+        // Otra empresa con período abierto: la unidad cambió de empresa; se corta en la fecha actual.
+        items.push({ patente, empresa, desde: ymd(p.desde), hasta: empresa !== actual ? ymd(p.hasta) ?? ymd(new Date()) : ymd(p.hasta) });
+      }
+      if (actual) items.push({ patente, empresa: actual, desde: null, hasta: null });
+    }
+    res.json({ items });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Error al listar patentes" });
+  }
+});
+
 export { router as liquidacionesRouter };

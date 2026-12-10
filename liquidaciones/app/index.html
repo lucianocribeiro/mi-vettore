@@ -536,6 +536,15 @@ async function syncEmpresasAbm(){
         if(Array.isArray(c.tiposTransferencia)&&c.tiposTransferencia.length)S.catalogos.tiposTransferencia=c.tiposTransferencia.map(String);
       }
     }catch(e2){}
+    // Patentes reales del ABM (unidades + asignaciones): a qué empresa va la nafta de cada patente.
+    // La lista vieja de la carga inicial solo queda para patentes que ya no están en el ABM.
+    try{
+      const pres=await fetch('/api/liquidaciones/patentes',{headers:{Authorization:'Bearer '+token}});
+      if(pres.ok){const pj=await pres.json();const abm=Array.isArray(pj.items)?pj.items:[];
+        if(abm.length){const enAbm=new Set(abm.map(p=>p.patente));
+          B.patentes=abm.concat((B.patentes||[]).filter(p=>!enAbm.has(String(p.patente).toUpperCase().trim())));}
+      }
+    }catch(e3){}
   }catch(e){}
 }
 async function loadDB(){
