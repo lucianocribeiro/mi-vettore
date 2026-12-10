@@ -347,4 +347,50 @@ router.get("/patentes", authenticate, async (req: AuthedRequest, res) => {
   }
 });
 
+/**
+ * Choferes del ABM por empresa y qué chofer tuvo cada patente (asignaciones de flota).
+ * Lo usa "Liquidar por chofer": la facturación de Rukas viene por nombre de chofer y
+ * la nafta/talleres se reparten por la patente que tenía asignada el chofer.
+ */
+router.get("/choferes", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    if (!requireOps(req, res)) return;
+    const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    const full = (c: { nombre: string; apellido: string }) => `${c.nombre || ""} ${c.apellido || ""}`.replace(/\s+/g, " ").trim();
+    const [chs, asig] = await Promise.all([
+      prisma.chofer.findMany({
+        select: { nombre: true, apellido: true, estado: true, esDuenoFlota: true, empresa: { select: { nombre: true } } },
+        take: 10000,
+      }),
+      prisma.asignacionFlota.findMany({
+        select: {
+          periodoDesde: true,
+          periodoHasta: true,
+          camioneta: { select: { patente: true } },
+          chofer: { select: { nombre: true, apellido: true } },
+          empresa: { select: { nombre: true } },
+        },
+        take: 50000,
+      }),
+    ]);
+    res.json({
+      choferes: chs
+        .filter((c) => full(c) && c.empresa?.nombre)
+        .map((c) => ({ nombre: full(c), empresa: c.empresa.nombre, activo: c.estado === "ACTIVO", titular: c.esDuenoFlota })),
+      asignaciones: asig
+        .filter((a) => a.camioneta?.patente && a.chofer && a.empresa?.nombre)
+        .map((a) => ({
+          patente: String(a.camioneta.patente).toUpperCase().trim(),
+          chofer: full(a.chofer),
+          empresa: a.empresa.nombre,
+          desde: ymd(a.periodoDesde),
+          hasta: ymd(a.periodoHasta),
+        })),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Error al listar choferes" });
+  }
+});
+
 export { router as liquidacionesRouter };

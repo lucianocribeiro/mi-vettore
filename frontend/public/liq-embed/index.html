@@ -341,9 +341,9 @@ S=baseState();
 const EI=()=>{if(!EI.c){EI.c={};S.empresas.forEach(e=>EI.c[norm(e.nombre)]=e)}return EI.c};
 const canon=n=>{const e=EI()[norm(n)];return e?e.nombre:String(n).trim()};
 function valorHora(div,f){const c=S.valores.filter(v=>v.division===div&&(!v.desde||v.desde<=f)&&(!v.hasta||v.hasta>=f)).sort((a,b)=>(b.desde||'').localeCompare(a.desde||''));return c[0]?+c[0].valor:0}
-const vhEmp=(k,f)=>{const e=EI()[k];return e?valorHora(e.division,f):0};
+const vhEmp=(k,f)=>{const e=EI()[baseK(k)];return e?valorHora(e.division,f):0};
 /** Solo para mostrar equivalencias (no afecta cálculos): si no hay valor hora a esa fecha, usa el más cercano de la división. */
-function vhEmpRef(k,f){const e=EI()[k];if(!e||!e.division)return 0;const v=valorHora(e.division,f);if(v)return v;const c=S.valores.filter(x=>x.division===e.division&&+x.valor>0).sort((a,b)=>(a.desde||'').localeCompare(b.desde||''));if(!c.length)return 0;const antes=c.filter(x=>!x.desde||x.desde<=f);return +(antes.length?antes[antes.length-1]:c[0]).valor}
+function vhEmpRef(k,f){const e=EI()[baseK(k)];if(!e||!e.division)return 0;const v=valorHora(e.division,f);if(v)return v;const c=S.valores.filter(x=>x.division===e.division&&+x.valor>0).sort((a,b)=>(a.desde||'').localeCompare(b.desde||''));if(!c.length)return 0;const antes=c.filter(x=>!x.desde||x.desde<=f);return +(antes.length?antes[antes.length-1]:c[0]).valor}
 const divisiones=()=>[...new Set((S.catalogos?.divisiones||[]).concat(S.valores.map(v=>v.division)).concat(S.empresas.map(e=>e.division)).filter(Boolean))].sort();
 function ownerOf(pat,f){const p=B.patentes.find(p=>p.patente===pat&&(!p.desde||p.desde<=f)&&(!p.hasta||p.hasta>=f));return p?p.empresa:''}
 const tipoComb=prod=>/GAS NATURAL|GNC/i.test(String(prod||''))?'GNC':'Nafta';
@@ -364,7 +364,7 @@ function histRecords(){
 function finish(r){r.naftaT=sum(r.nafta,'importe');r.gnc=sum(r.nafta.filter(n=>n.tipo==='GNC'),'importe');r.naf=r.naftaT-r.gnc;r.adelT=sum(r.adel,'importe');r.talT=sum(r.tal,'importe');r.prestT=sum(r.prest,'importe');r.desc=r.naftaT+r.adelT+r.talT+r.prestT;r.saldo=r.fact-r.desc;const vh=vhEmp(r.k,pStart(r.periodo));r.vh=vh;r.horas=vh?r.fact/vh:0;return r}
 /* derived indexes */
 function rebuild(){
-  EI.c=null;
+  EI.c=null;splitEmp.c={};
   NM={};const addN=n=>{if(n&&!NM[norm(n)])NM[norm(n)]=String(n).trim()};S.empresas.forEach(e=>addN(e.nombre));Object.values(S.fact).forEach(a=>a.forEach(f=>addN(f.empresa)));Object.values(S.adel).forEach(a=>addN(a.empresa));Object.values(S.tal).forEach(t=>addN(t.empresa));Object.values(S.prest).forEach(l=>addN(l.empresa));B.patentes.forEach(p=>addN(p.empresa));
   D={rec:{...histRecords()},cuotaLiq:{},talLiq:{},loanHs:{},loanPer:{},nLiq:{}};
   Object.values(S.liq).forEach(r=>D.rec[r.periodo+'|'+r.k]=r);
@@ -391,6 +391,61 @@ function syncPrestEstados(){
   });
 }
 const closedRec=(p,k)=>D.rec[p+'|'+k];
+/* ===== Liquidar por chofer =====
+   Clave de liquidación: "empresa" (total de la empresa) o "empresa::chofer" (una fila por chofer).
+   CH.emp: norm(empresa) → [{k,nombre,activo}] · CH.ch2emp: norm(chofer) → norm(empresa) · CH.asig: patente→chofer por período. */
+let CH={emp:{},ch2emp:{},asig:[]};
+try{UI.porChofer=localStorage.getItem('vt_porChofer')==='1'}catch(e){}
+const SEP='::';
+function baseK(k){k=String(k||'');const i=k.indexOf(SEP);return i<0?k:k.slice(0,i)}
+function chofK(k){k=String(k||'');const i=k.indexOf(SEP);return i<0?'':k.slice(i+SEP.length)}
+const chofActivos=ek=>(CH.emp[ek]||[]).filter(c=>c.activo);
+const puedeSepararse=ek=>chofActivos(ek).length>=2;
+/** ¿La empresa se liquida por chofer en el período? Si ya hay algo cerrado, manda lo cerrado. */
+function splitEmp(p,ek){
+  const mk=p+'|'+ek+'|'+(UI.porChofer?1:0);splitEmp.c=splitEmp.c||{};if(mk in splitEmp.c)return splitEmp.c[mk];
+  return splitEmp.c[mk]=splitEmp0(p,ek);
+}
+function splitEmp0(p,ek){
+  if(!CH.emp[ek]||!(CH.emp[ek].length>=2))return false;
+  const c=D.rec[p+'|'+ek];if(c)return !!c.porChofer;
+  if(Object.keys(D.rec).some(x=>x.startsWith(p+'|'+ek+SEP)))return true;
+  return !!UI.porChofer&&puedeSepararse(ek);
+}
+function chofDePat(ek,pat,f){
+  pat=String(pat||'').toUpperCase().trim();if(!pat)return '';
+  const a=CH.asig.filter(a=>a.patente===pat&&norm(a.empresa)===ek&&(!a.desde||a.desde<=f)&&(!a.hasta||a.hasta>=f))
+    .sort((x,y)=>(y.desde||'').localeCompare(x.desde||''))[0];
+  const c=a&&norm(a.chofer);return c&&(CH.emp[ek]||[]).some(x=>x.k===c)?c:'';
+}
+/** A qué fila de liquidación va un movimiento (nombre de empresa o de chofer, patente, fecha, chofer explícito). */
+function ownerK(p,name,pat,f,chof){
+  const n=norm(name);
+  if(!EI()[n]&&D.rec[p+'|'+n])return n; // ya liquidado con el nombre suelto (antes de este cambio)
+  const esCh=!EI()[n]&&CH.ch2emp[n];
+  const ek=esCh?CH.ch2emp[n]:n;
+  if(!splitEmp(p,ek))return ek;
+  const lst=CH.emp[ek]||[];let c=chof&&lst.some(x=>x.k===norm(chof))?norm(chof):'';
+  if(!c&&pat)c=chofDePat(ek,pat,f);
+  if(!c)c=esCh?n:(lst.some(x=>x.k===n)?n:'');
+  return c?ek+SEP+c:ek;
+}
+function nombreK(p,k){
+  const ek=baseK(k),c=chofK(k),en=(EI()[ek]||{}).nombre||NM[ek]||ek;
+  if(c){const x=(CH.emp[ek]||[]).find(x=>x.k===c);return en+' · '+(x?x.nombre:(NM[c]||c))}
+  return splitEmp(p,ek)?en+' · sin chofer asignado':en;
+}
+async function syncChoferesAbm(token){
+  try{
+    const r=await fetch('/api/liquidaciones/choferes',{headers:{Authorization:'Bearer '+token}});if(!r.ok)return;
+    const j=await r.json();const emp={},ch2emp={};
+    (j.choferes||[]).forEach(c=>{const ek=norm(c.empresa),k=norm(c.nombre);if(!k)return;
+      (emp[ek]||(emp[ek]=[])).some(x=>x.k===k)||emp[ek].push({k,nombre:c.nombre,activo:!!c.activo,titular:!!c.titular});
+      if(!ch2emp[k]||c.activo)ch2emp[k]=ek});
+    Object.values(emp).forEach(l=>l.sort((a,b)=>a.nombre.localeCompare(b.nombre,'es',{sensitivity:'base'})));
+    CH={emp,ch2emp,asig:Array.isArray(j.asignaciones)?j.asignaciones:[]};
+  }catch(e){}
+}
 
 
 /* ===== Mi Vettore: persistencia via /api/liquidaciones ===== */
@@ -545,6 +600,7 @@ async function syncEmpresasAbm(){
           B.patentes=abm.concat((B.patentes||[]).filter(p=>!enAbm.has(String(p.patente).toUpperCase().trim())));}
       }
     }catch(e3){}
+    await syncChoferesAbm(token);
   }catch(e){}
 }
 async function loadDB(){
@@ -602,10 +658,10 @@ function naftaGroups(p,mode){const m={};
 /* pending calc for one empresa in period p; ov = {exA:[], exT:[], exL:[], hs:{}} */
 function calcEmp(p,k,ov,cache){
   ov=ov||{};const exA=new Set(ov.exA||[]),exT=new Set(ov.exT||[]),exL=new Set(ov.exL||[]),exN=new Set(ov.exN||[]);
-  const r={periodo:p,k,empresa:(EI()[k]||{}).nombre||NM[k]||k,fact:0,viajes:0,factRows:[],nafta:[],adel:[],tal:[],prest:[]};
+  const r={periodo:p,k,empresa:nombreK(p,k),fact:0,viajes:0,factRows:[],nafta:[],adel:[],tal:[],prest:[]};
   let factRukas=0;
   (S.fact[p]||[]).forEach(f=>{
-    if(norm(f.empresa)!==k)return;
+    if(ownerK(p,f.empresa)!==k)return;
     r.fact+=+f.importe||0;
     r.factRows.push(f);
     if(f.manual)return;
@@ -613,12 +669,12 @@ function calcEmp(p,k,ov,cache){
     factRukas+=+f.importe||0;
   });
   // Choferes de Vettore: nafta y taller no se descuentan (quedan como costo de Vettore).
-  const vet=!!(EI()[k]||{}).esVettore;r.vettore=vet;
-  if(!vet)(cache?cache.nafta:naftaGroups(p,'pend')).forEach(n=>{if(norm(n.empresa)===k)r.nafta.push({...n,inc:!exN.has(n.key)})});
-  Object.values(S.adel).forEach(a=>{if(a.deleted||a.fin||norm(a.empresa)!==k)return;if(vet&&norm(a.tipo)===norm('Taller'))return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
-  if(!vet)Object.values(S.tal).forEach(t=>{if(norm(t.empresa)===k&&t.fecha<=pEnd(p)&&!D.talLiq[t.id])r.tal.push({...t,inc:!exT.has(t.id)})});
+  const vet=!!(EI()[baseK(k)]||{}).esVettore;r.vettore=vet;
+  if(!vet)(cache?cache.nafta:naftaGroups(p,'pend')).forEach(n=>{if(n.empresa&&ownerK(p,n.empresa,n.patente,pEnd(p))===k)r.nafta.push({...n,inc:!exN.has(n.key)})});
+  Object.values(S.adel).forEach(a=>{if(a.deleted||a.fin||ownerK(p,a.empresa,a.patente,a.fecha,a.chofer)!==k)return;if(vet&&norm(a.tipo)===norm('Taller'))return;const amin=adelMinPer(a.fecha);a.cuotas.forEach(c=>{if(c.periodo<amin)return;if(c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]){const key=a.id+'#'+c.n;r.adel.push({id:a.id,n:c.n,de:a.cuotas.length,fecha:a.fecha,tipo:a.tipo,desc:a.desc,periodo:c.periodo,importe:+c.importe,key,inc:!exA.has(key)})}})});
+  if(!vet)Object.values(S.tal).forEach(t=>{if(ownerK(p,t.empresa,t.patente,t.fecha,t.chofer)===k&&t.fecha<=pEnd(p)&&!D.talLiq[t.id])r.tal.push({...t,inc:!exT.has(t.id)})});
   const vh=vhEmp(k,pStart(p));
-  Object.values(S.prest).forEach(l=>{if(norm(l.empresa)!==k||loanEstado(l)!=='Activo'||l.fecha>pEnd(p))return;const ac=loanAcum(l),saldo=Math.max(0,l.totalHs-ac);if(saldo<=0.0001)return;
+  Object.values(S.prest).forEach(l=>{if(ownerK(p,l.empresa,'',l.fecha,l.chofer)!==k||loanEstado(l)!=='Activo'||l.fecha>pEnd(p))return;const ac=loanAcum(l),saldo=Math.max(0,l.totalHs-ac);if(saldo<=0.0001)return;
     const h=ov.hs&&ov.hs[l.id]!=null?+ov.hs[l.id]:Math.min(l.cuotaHs,saldo);r.prest.push({id:l.id,concepto:l.concepto,horas:h,vh,importe:h*vh,acum:ac,total:l.totalHs,estado:loanEstado(l),inc:!exL.has(l.id)})});
   const inc=x=>x.filter(i=>i.inc);
   const nI=inc(r.nafta);r.naftaT=sum(nI,'importe');r.gnc=sum(nI.filter(n=>n.tipo==='GNC'),'importe');r.naf=r.naftaT-r.gnc;
@@ -627,15 +683,17 @@ function calcEmp(p,k,ov,cache){
 }
 function preview(p){
   const cache={nafta:p>=B.PEND?naftaGroups(p,'pend'):[]};const keys=new Set();
-  (S.fact[p]||[]).forEach(f=>keys.add(norm(f.empresa)));
-  cache.nafta.forEach(n=>n.empresa&&keys.add(norm(n.empresa)));
+  splitEmp.c={};
+  (S.fact[p]||[]).forEach(f=>keys.add(ownerK(p,f.empresa)));
+  cache.nafta.forEach(n=>n.empresa&&keys.add(ownerK(p,n.empresa,n.patente,pEnd(p))));
   Object.values(D.rec).forEach(r=>{if(r.periodo===p)keys.add(r.k)});
   if(p>=B.PEND){
-    Object.values(S.adel).forEach(a=>{if(!a.deleted&&!a.fin&&a.cuotas.some(c=>c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]))keys.add(norm(a.empresa))});
-    Object.values(S.tal).forEach(t=>{if(t.fecha<=pEnd(p)&&!D.talLiq[t.id])keys.add(norm(t.empresa))});
-    Object.values(S.prest).forEach(l=>{if(loanEstado(l)==='Activo'&&l.fecha<=pEnd(p)&&!loanFin(l))keys.add(norm(l.empresa))});
+    Object.values(S.adel).forEach(a=>{if(!a.deleted&&!a.fin&&a.cuotas.some(c=>c.periodo<=p&&!D.cuotaLiq[a.id+'#'+c.n]))keys.add(ownerK(p,a.empresa,a.patente,a.fecha,a.chofer))});
+    Object.values(S.tal).forEach(t=>{if(t.fecha<=pEnd(p)&&!D.talLiq[t.id])keys.add(ownerK(p,t.empresa,t.patente,t.fecha,t.chofer))});
+    Object.values(S.prest).forEach(l=>{if(loanEstado(l)==='Activo'&&l.fecha<=pEnd(p)&&!loanFin(l))keys.add(ownerK(p,l.empresa,'',l.fecha,l.chofer))});
     // Totalidad del ABM: también las sin facturación ni descuentos (liquidación en $0).
-    S.empresas.forEach(e=>keys.add(norm(e.nombre)));
+    // Por chofer: una fila por cada chofer activo (la fila "sin chofer" solo si tiene movimientos).
+    S.empresas.forEach(e=>{const ek=norm(e.nombre);if(splitEmp(p,ek))chofActivos(ek).forEach(c=>keys.add(ek+SEP+c.k));else keys.add(ek)});
   }
   const list=[...keys].map(k=>{const c=closedRec(p,k);if(c)return {...c,closed:true};if(p<B.PEND)return null;return {...calcEmp(p,k,UI.ov[p+'|'+k],cache),closed:false}}).filter(Boolean);
   list.sort((a,b)=>a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'}));
@@ -660,7 +718,8 @@ function closeEmp(p,k,ov,modo,extra){
     rec.saldo=0;
   }
   if(rec.saldo<-0.5){toast('No se puede cerrar en negativo');return null}
-  S.liq[p+'|'+k]=rec;saveLiq(rec);return rec;
+  rec.porChofer=splitEmp(p,baseK(k));
+  S.liq[p+'|'+k]=rec;saveLiq(rec);splitEmp.c={};return rec;
 }
 /** Saldo negativo → nuevo adelanto (cuotas desde la quincena siguiente) y cierra la liquidación en $0. */
 function convertirNegativoYCerrar(p,k,ov,nCuotas){
@@ -678,7 +737,7 @@ function convertirNegativoYCerrar(p,k,ov,nCuotas){
   const tipoNom='Saldo liquidación';
   if(!S.tipos.some(t=>norm(t.nombre)===norm(tipoNom))){S.tipos.push({nombre:tipoNom,activo:true});saveCfg('tipos')}
   const adel={
-    id:uid('n'),fecha:today(),empresa:r.empresa,tipo:tipoNom,
+    id:uid('n'),fecha:today(),empresa:(EI()[baseK(k)]||{}).nombre||r.empresa,chofer:chofK(k)?(((CH.emp[baseK(k)]||[]).find(x=>x.k===chofK(k))||{}).nombre||''):'',tipo:tipoNom,
     desc:`Conversión saldo negativo · ${pLabel(p)}`,
     patente:'',importe:monto,cuotas,
     origenLiq:p+'|'+k
@@ -934,14 +993,14 @@ const upBox=(kind,title,body)=>{const cur=kind==='fact'?UI.upFact:UI.upNafta;ret
   <div class="drop" data-a="pick" data-kind="${kind}">Arrastrá o hacé clic para subir${kind==='nafta'?' el archivo de consumos':` el archivo de <b>${pLabel(cur)}</b>`}<br><span class="small">${body}</span></div></div></div>`};
 
 function vFact(){
-  const p=UI.factP,rows=(S.fact[p]||[]).map(f=>{const k=norm(f.empresa),vh=vhEmp(k,pStart(p));return {...f,k,vh,horas:!f.manual&&vh?f.importe/vh:0,liq:!!closedRec(p,k),abm:!!EI()[k]}}).sort((a,b)=>a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'})||(!!a.manual)-(!!b.manual));
+  const p=UI.factP,rows=(S.fact[p]||[]).map(f=>{const k=norm(f.empresa),cho=!EI()[k]&&CH.ch2emp[k]||'',vh=vhEmp(cho||k,pStart(p));return {...f,k,cho,vh,horas:!f.manual&&vh?f.importe/vh:0,liq:!!closedRec(p,ownerK(p,f.empresa)),abm:!!EI()[k]||!!cho}}).sort((a,b)=>a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'})||(!!a.manual)-(!!b.manual));
   const hist=[];Object.entries(S.factLog).forEach(([pp,l])=>l.forEach(x=>hist.push({p:pp,...x})));hist.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const rukas=rows.filter(r=>!r.manual),ajustes=rows.filter(r=>r.manual);
   return `<div class="grid2" style="margin-bottom:16px">${upBox('fact','Subir sábana de facturación','.xlsx / .csv · columnas <code>Empresa</code> <code># Transporte</code> <code>Importe</code> (sin fecha). Acumulable: si una empresa ya tiene facturación en el período, se avisa que se sobrescribe. Los <b>adicionales y ajustes</b> manuales se conservan.')}
    <div class="card" style="margin:0"><div class="ch"><h3>Historial de subidas</h3><span class="mut small">${hist.length}</span></div><div style="max-height:150px;overflow:auto" class="cb">${hist.length?hist.map(x=>`<div class="small" style="margin-bottom:6px">• <b>${pLabel(x.p)}</b> · ${esc(x.archivo)} · ${x.fecha} · ${esc(x.usuario||'')} · ${esc(x.res)}</div>`).join(''):'<div class="small mut">Todavía no hay subidas desde el módulo (la historia ene–1ra oct viene del Excel).</div>'}</div></div></div>
   <div class="toolbar"><span class="mut small">Período</span><select data-a="factP" data-ch="1">${PERIODS.map(x=>`<option value="${x}" ${x===p?'selected':''}>${pLabel(x)}${(S.fact[x]||[]).length?' • '+(S.fact[x]||[]).length+' líneas':''}</option>`).join('')}</select><div class="sp"></div><button class="btn" data-a="export">⤓ Excel</button><button class="btn primary" data-a="newFactAjuste">+ Adicional / ajuste</button></div>
   <div class="tw"><table><thead><tr><th>Empresa de transporte</th><th>Tipo</th><th>Concepto / archivo</th><th class="n">Viajes</th><th class="n">Horas</th><th class="n">Importe</th><th>Estado</th><th></th></tr></thead><tbody>
-  ${rows.map(r=>`<tr><td class="name">${esc(r.empresa)}${r.abm?'':' <span class="chip w">no está en ABM</span>'}</td><td>${r.manual?'<span class="chip b">Adicional / ajuste</span>':'<span class="chip">Rukas</span>'}</td><td>${r.manual?esc(r.concepto||'—'):`<span class="mut small">${esc(r.archivo||'')}<div class="subt">${esc(r.cargado||'')}</div></span>`}</td><td class="n">${r.manual?'—':fn(r.viajes)}</td><td class="n">${r.manual?'—':(r.vh?fn(r.horas,1):'—')}</td><td class="n"><b>${fm(r.importe)}</b></td><td>${r.liq?'<span class="chip g">Liquidada</span>':'<span class="chip w">Pendiente</span>'}</td><td>${r.manual&&!r.liq?`<button class="lnk" data-a="editFactAjuste" data-id="${esc(r.id)}">Editar</button> · <button class="lnk r" data-a="delFactAjuste" data-id="${esc(r.id)}">Eliminar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">Sin facturación ni adicionales para este período.</td></tr>'}
+  ${rows.map(r=>`<tr><td class="name">${esc(r.empresa)}${r.cho?` <span class="chip b" title="Chofer de esta empresa en el ABM">chofer de ${esc((EI()[r.cho]||{}).nombre||r.cho)}</span>`:r.abm?'':' <span class="chip w">no está en ABM</span>'}</td><td>${r.manual?'<span class="chip b">Adicional / ajuste</span>':'<span class="chip">Rukas</span>'}</td><td>${r.manual?esc(r.concepto||'—'):`<span class="mut small">${esc(r.archivo||'')}<div class="subt">${esc(r.cargado||'')}</div></span>`}</td><td class="n">${r.manual?'—':fn(r.viajes)}</td><td class="n">${r.manual?'—':(r.vh?fn(r.horas,1):'—')}</td><td class="n"><b>${fm(r.importe)}</b></td><td>${r.liq?'<span class="chip g">Liquidada</span>':'<span class="chip w">Pendiente</span>'}</td><td>${r.manual&&!r.liq?`<button class="lnk" data-a="editFactAjuste" data-id="${esc(r.id)}">Editar</button> · <button class="lnk r" data-a="delFactAjuste" data-id="${esc(r.id)}">Eliminar</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">Sin facturación ni adicionales para este período.</td></tr>'}
   </tbody><tfoot><tr><td>Total (${rows.length} · Rukas ${rukas.length} · ajustes ${ajustes.length})</td><td></td><td></td><td class="n">${fn(sum(rukas,'viajes'))}</td><td class="n">${fn(sum(rukas,'horas'),1)}</td><td class="n">${fm(sum(rows,'importe'))}</td><td></td><td></td></tr></tfoot></table></div>
   <p class="legend">Los <b>adicionales y ajustes</b> son líneas aparte (solo monto y concepto). No piden viajes/horas y <b>se conservan</b> si volvés a subir la sábana de Rukas.</p>`;
 }
@@ -1033,8 +1092,10 @@ function vLiq(){
   const fc=(S.fact[p]||[]).length,hist=p<B.PEND;const nPend=hist?[]:naftaGroups(p,'pend'),nfC=sum(nPend,'cargas'),nfAnt=nPend.filter(g=>g.periodos.some(x=>x<p)).length;
   const pend=list.filter(r=>!r.closed),cl=list.filter(r=>r.closed);
   const sel=[...UI.sel].filter(k=>pend.some(r=>r.k===k));UI.sel=new Set(sel);
-  const shown=list.filter(r=>!s||norm(r.empresa).includes(s));
+  if(UI.liqEmp&&!UI.porChofer)UI.liqEmp='';
+  const shown=list.filter(r=>(!s||norm(r.empresa).includes(s))&&(!UI.liqEmp||baseK(r.k)===UI.liqEmp));
   const T=f=>sum(shown,f);
+  const sepOpts=S.empresas.filter(e=>puedeSepararse(norm(e.nombre)));
   return `<div class="card"><div class="ch"><h3>Paso 0 · Período a liquidar</h3>
     <select data-a="pp" data-f="y" data-ch="1">${liqYearOptions(y)}</select>
     <select data-a="pp" data-f="m" data-ch="1">${liqMonthOptions(y,m)}</select>
@@ -1048,21 +1109,22 @@ function vLiq(){
     ${hist?'<div class="alert info" style="margin:0">Período histórico importado del Excel: solo consulta.</div>':fc?'':`<div class="alert" style="margin:0">Este período <b>no tiene facturación cargada</b>. Las empresas <b>sin movimiento</b> aparecen igual y se pueden cerrar en <b>$0</b>. Las que solo tienen descuentos quedan en saldo negativo y se cierran desde el detalle. Cargá la sábana en <a class="lnk" data-a="mod" data-k="fact">Facturación</a> si corresponde.</div>`}
     ${sinDueno.length?`<div class="alert err" style="margin:8px 0 0">Nafta sin empresa asignada (no se descuenta): ${sinDueno.map(n=>`${esc(n.patente)} ${fm(n.importe)}`).join(', ')}</div>`:''}
    </div></div>
-  <div class="toolbar"><h2 style="margin-right:8px">Previsualización</h2>${searchBox('Buscar empresa...',260)}${hist?'':`<span class="mut small">ABM completo: ${S.empresas.length} empresas · las sin facturación ni descuentos se cierran en $0</span>`}<div class="sp"></div><button class="btn" data-a="export" data-k="${p}">⤓ Excel</button></div>
+  <div class="toolbar"><h2 style="margin-right:8px">Previsualización</h2>${searchBox(UI.porChofer?'Buscar empresa o chofer...':'Buscar empresa...',260)}${hist?'':`<button class="btn ${UI.porChofer?'green':''}" data-a="porChofer" title="${UI.porChofer?'Volver a liquidar cada empresa por el total':'Separar las empresas con varios choferes en una fila por chofer'}">${UI.porChofer?'✓ Liquidando por chofer':'👤 Liquidar por chofer'}</button>`}${!hist&&UI.porChofer?`<select data-a="liqEmp" data-ch="1" title="Ver los choferes de una empresa"><option value="">Todas las empresas</option>${sepOpts.map(e=>`<option value="${esc(norm(e.nombre))}" ${UI.liqEmp===norm(e.nombre)?'selected':''}>${esc(e.nombre)} (${chofActivos(norm(e.nombre)).length} choferes)</option>`).join('')}</select>`:''}${hist?'':`<span class="mut small">ABM completo: ${S.empresas.length} empresas · las sin facturación ni descuentos se cierran en $0</span>`}<div class="sp"></div><button class="btn" data-a="export" data-k="${p}">⤓ Excel</button></div>
   ${hist?'':`<div class="card" style="position:sticky;top:0;z-index:5;margin-bottom:10px"><div class="cb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px">
    <b>${sel.length}</b><span class="mut small">empresa(s) seleccionada(s)${sel.length?` · saldo ${fm(sum(pend.filter(r=>UI.sel.has(r.k)),'saldo'))}`:''}${pend.filter(esCero).length?` · ${pend.filter(esCero).length} en $0`:''}</span>
    <button class="lnk" data-a="selOk">Seleccionar todas las pendientes (${pend.filter(r=>r.saldo>=0).length})</button>${sel.length?'<button class="lnk" data-a="selNone">Quitar selección</button>':''}<div class="sp"></div>
    <button class="btn" data-a="openDet" ${sel.length===1?'':'disabled'} title="Para revisar y decidir qué conceptos incluir">Revisar en detalle</button>
    <button class="btn green" data-a="massClose" ${sel.length?'':'disabled'}>✓ Cerrar ${sel.length||''} liquidación${sel.length===1?'':'es'} sin revisar</button></div></div>`}
-  <div class="tw"><table><thead><tr><th style="width:34px">${hist?'':`<input type="checkbox" data-a="selAll" data-ch="1" ${pend.filter(r=>r.saldo>=0).length&&sel.length===pend.filter(r=>r.saldo>=0).length?'checked':''}>`}</th><th>Empresa de transporte</th><th class="n">Facturación</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Descuentos</th><th class="n">Saldo liquidación</th><th>Estado</th><th></th></tr></thead><tbody>
+  <div class="tw"><table><thead><tr><th style="width:34px">${hist?'':`<input type="checkbox" data-a="selAll" data-ch="1" ${pend.filter(r=>r.saldo>=0).length&&sel.length===pend.filter(r=>r.saldo>=0).length?'checked':''}>`}</th><th>${UI.porChofer?'Empresa · chofer':'Empresa de transporte'}</th><th class="n">Facturación</th><th class="n">Nafta</th><th class="n">Adelantos</th><th class="n">Descuentos</th><th class="n">Saldo liquidación</th><th>Estado</th><th></th></tr></thead><tbody>
   ${shown.map(r=>`<tr class="${r.closed?'closed':UI.sel.has(r.k)?'sel':''}"><td>${r.closed?'':r.saldo<0?`<input type="checkbox" disabled title="Saldo negativo: se cierra desde el detalle">`:`<input type="checkbox" ${UI.sel.has(r.k)?'checked':''} data-a="selRow" data-k="${esc(r.k)}" data-ch="1">`}</td>
-   <td class="name"><a class="lnk" style="color:#fff;font-weight:600;font-size:13px" data-a="det" data-k="${esc(r.k)}">${esc(r.empresa)}</a><div class="subt">${esc((EI()[r.k]||{}).division||'—')}${r.vh?' · '+fn(r.horas,1)+' hs':''}${esCero(r)?' · sin movimiento':''}</div></td><td class="n">${fmz(r.fact)}</td><td class="n ded">${fmz(r.naftaT)}</td><td class="n ded">${fmz(r.adelT)}</td><td class="n ded">${fmz(r.prestT)}</td>
+   <td class="name"><a class="lnk" style="color:#fff;font-weight:600;font-size:13px" data-a="det" data-k="${esc(r.k)}">${esc(r.empresa)}</a><div class="subt">${esc((EI()[baseK(r.k)]||{}).division||'—')}${r.vh?' · '+fn(r.horas,1)+' hs':''}${esCero(r)?' · sin movimiento':''}</div></td><td class="n">${fmz(r.fact)}</td><td class="n ded">${fmz(r.naftaT)}</td><td class="n ded">${fmz(r.adelT)}</td><td class="n ded">${fmz(r.prestT)}</td>
    <td class="n ${r.saldo<0?'neg':''}"><b>${fm(r.saldo)}</b></td>
    <td>${r.closed?estadoPago(r):r.saldo<0?'<span class="chip r">Negativo</span>':esCero(r)?'<span class="chip b">$0 · cerrar</span>':'<span class="chip w">Pendiente</span>'}</td>
    <td><button class="lnk" data-a="det" data-k="${esc(r.k)}">${r.closed?'Ver':'Detalle'}</button></td></tr>`).join('')||'<tr><td colspan="9" class="empty">Sin empresas en el ABM para este período.</td></tr>'}
   </tbody><tfoot><tr><td></td><td>Total (${shown.length})</td><td class="n">${fm(T('fact'))}</td><td class="n">${fm(T('naftaT'))}</td><td class="n">${fm(T('adelT'))}</td><td class="n">${fm(T('prestT'))}</td><td class="n">${fm(T('saldo'))}</td><td></td><td></td></tr></tfoot></table></div>
-  <p class="legend">Se listan <b>todas</b> las empresas de transporte activas del ABM. Sin movimiento → cierre en <b>$0</b>. Saldo negativo → en el detalle se puede <b>convertir en adelanto</b> y cerrar en $0 (no se permite cerrar en negativo). <b>Cerrar sin revisar:</b> solo pendientes con saldo ≥ $0.</p>`;
+  <p class="legend">Se listan <b>todas</b> las empresas de transporte activas del ABM. Sin movimiento → cierre en <b>$0</b>. Saldo negativo → en el detalle se puede <b>convertir en adelanto</b> y cerrar en $0 (no se permite cerrar en negativo). <b>Cerrar sin revisar:</b> solo pendientes con saldo ≥ $0.</p>${hist?'':`<p class="legend"><b>Liquidar por chofer:</b> las empresas con 2 o más choferes activos se separan en una fila por chofer. La facturación de Rukas va por el nombre del chofer; la nafta y los talleres, por la patente que tenía asignada en el ABM. Lo que no se puede atribuir a un chofer (préstamos, adelantos sin patente) queda en la fila <b>sin chofer asignado</b>. Si una empresa ya tiene algo cerrado en la quincena, se mantiene la forma en que se cerró.</p>`}`;
 }
+function liqVisibles(){const s=norm(UI.search||'');return preview(UI.p).list.filter(r=>(!s||norm(r.empresa).includes(s))&&(!UI.liqEmp||baseK(r.k)===UI.liqEmp))}
 function estadoPago(r){if(r.modo==='historico')return r.reg?(Math.abs(r.dif)>1?`<span class="chip r" title="Pago registrado en el Excel distinto del saldo calculado">Histórico · difiere ${fm(r.dif)}</span>`:`<span class="chip g">Histórico · pagado ${fD(r.fechaPago)}</span>`):'<span class="chip w">Histórico · sin pago</span>';
   const conv=r.saldoConvertido>0?` <span class="chip b" title="Saldo bruto ${fm(r.saldoBruto||0)}">→ adelanto ${fm(r.saldoConvertido)}</span>`:'';
   return `<span class="chip g">Liquidada${r.modo==='masivo'?' (masivo)':''}</span>${conv} ${r.saldo<=0?'<span class="chip">Sin pago</span>':r.pagado?`<span class="chip g">Pagada ${fD(r.fechaPago)}</span>`:'<span class="chip w">Pago pendiente</span>'}`}
@@ -1074,7 +1136,7 @@ function vDet(){
   const cb=(a,id,on)=>ro?'':`<input type="checkbox" ${on?'checked':''} data-a="${a}" data-id="${esc(id)}" data-ch="1">`;
   const sec=(t,tot,inner,sign='−')=>`<div class="secbox"><div class="sh"><span>${t}</span><span class="${sign?'ded':''}">${sign} ${fm(tot)}</span></div>${inner}</div>`;
   const tb=(cols,rows,empty)=>rows.length?`<table><thead><tr>${cols.map(x=>`<th class="${x[1]||''}">${x[0]}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:`<div class="empty">${empty||'Sin registros.'}</div>`;
-  const e=EI()[k]||{};
+  const e=EI()[baseK(k)]||{};
   return `<div class="toolbar"><button class="btn sm" data-a="backPrev">← Previsualización ${pLabel(p)}</button><h2>${esc(r.empresa)}</h2><span class="mut small">${esc(e.division||'—')} · ${esc(e.tipoTransferencia||'—')} · Valor hora ${r.vh?fm(r.vh):'—'}</span><div class="sp"></div>${ro?estadoPago(r):''}</div>
   ${e.esVettore?'<div class="alert info"><b>Chofer de Vettore:</b> la nafta y los adelantos de taller no se descuentan acá; quedan como costo de Vettore.</div>':''}
   ${ro?'':'<div class="alert info">Destildá los conceptos que no quieras descontar en esta liquidación: <b>quedan pendientes y pasan al período siguiente</b>.</div>'}
@@ -1124,7 +1186,7 @@ function vPago(){
    <select data-a="payP" data-ch="1"><option value="">Todos los períodos</option>${pers.map(p=>`<option value="${p}" ${p===UI.payP?'selected':''}>${pLabel(p)}</option>`).join('')}</select>${searchBox('Buscar empresa...')}<div class="sp"></div><button class="btn" data-a="export">⤓ Excel</button></div>
   ${UI.payF!=='pag'?`<div class="card" style="margin-bottom:10px"><div class="cb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px"><b>${selP.length}</b><span class="mut small">seleccionada(s)</span>${selP.length?`<span class="chip b" title="Totales a preparar según la selección">A preparar · Total <b style="color:#fff">${fm(selTot)}</b></span><span class="chip">Efectivo <b style="color:#fff">${fm(selEf)}</b></span><span class="chip g">Transferencia <b style="color:#fff">${fm(selTr)}</b></span>${selBad?'<span class="chip r">hay efectivo inválido</span>':''}`:''}<button class="lnk" data-a="paySelAll">Seleccionar todas las pendientes visibles</button>${selP.length?'<button class="lnk" data-a="paySelNone">Quitar selección</button>':''}<div class="sp"></div><span class="mut small">Fecha de pago</span><input type="date" value="${UI.payFecha||today()}" data-a="payFecha" data-ch="1"><button class="btn green" data-a="payMany" ${selP.length&&!selBad?'':'disabled'}>${selP.length?`Registrar ${selP.length} pago${selP.length>1?'s':''} seleccionado${selP.length>1?'s':''}`:'Registrar pagos seleccionados'}</button></div></div>`:''}
   <div class="tw"><table><thead><tr><th style="width:34px"></th><th>Período</th><th>Empresa de transporte</th><th>Tipo transferencia</th><th class="n">Saldo liquidación</th><th class="n">Efectivo</th><th class="n">Transferencia (diferencia)</th><th>Fecha de pago</th><th>Estado</th><th></th></tr></thead><tbody>
-  ${L.map(r=>{const k=key(r),e=EI()[r.k]||{};if(r.pagado)return `<tr class="closed"><td></td><td>${pLabel(r.periodo)}</td><td class="name">${esc(r.empresa)}</td><td>${esc(e.tipoTransferencia||'—')}</td><td class="n"><b>${fm(r.saldo)}</b></td><td class="n">${fm(r.ef)}</td><td class="n">${fm(r.tr)}</td><td>${fD(r.fechaPago)}</td><td><span class="chip g">Pagada</span></td><td><button class="lnk r" data-a="payUndo" data-k="${esc(k)}">Anular pago</button></td></tr>`;
+  ${L.map(r=>{const k=key(r),e=EI()[baseK(r.k)]||{};if(r.pagado)return `<tr class="closed"><td></td><td>${pLabel(r.periodo)}</td><td class="name">${esc(r.empresa)}</td><td>${esc(e.tipoTransferencia||'—')}</td><td class="n"><b>${fm(r.saldo)}</b></td><td class="n">${fm(r.ef)}</td><td class="n">${fm(r.tr)}</td><td>${fD(r.fechaPago)}</td><td><span class="chip g">Pagada</span></td><td><button class="lnk r" data-a="payUndo" data-k="${esc(k)}">Anular pago</button></td></tr>`;
     const ef=efv(r),bad=!(ef>=0&&ef<=r.saldo+0.5);
     return `<tr class="${UI.paySel.has(k)?'sel':''}"><td><input type="checkbox" ${UI.paySel.has(k)?'checked':''} data-a="paySel" data-k="${esc(k)}" data-ch="1"></td><td>${pLabel(r.periodo)}</td><td class="name"><a class="lnk" style="color:#fff;font-weight:600;font-size:13px" data-a="open" data-k="${esc(r.k)}" data-p="${r.periodo}">${esc(r.empresa)}</a></td><td>${esc(e.tipoTransferencia||'—')}</td><td class="n"><b>${fm(r.saldo)}</b></td>
      <td class="n"><input class="money ${bad?'bad':''}" type="text" inputmode="decimal" value="${fmi(ef)}" data-a="efIn" data-k="${esc(k)}" data-ch="1"><div class="subt"><button class="lnk" data-a="efAll" data-k="${esc(k)}">todo</button> · <button class="lnk" data-a="efNone" data-k="${esc(k)}">nada</button></div></td>
@@ -1510,7 +1572,7 @@ async function exportCurrent(arg){
     if(UI.payP)L=L.filter(r=>r.periodo===UI.payP);
     const s=norm(UI.search);if(s)L=L.filter(r=>norm(r.empresa).includes(s));
     L.sort((a,b)=>a.periodo.localeCompare(b.periodo)||a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'}));
-    const out=L.map(r=>{const e=EI()[r.k]||{};return {'Período':pLabel(r.periodo),'Empresa':r.empresa,'Tipo transferencia':e.tipoTransferencia||'','Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||(r.pagado?0:r.saldo)||0),'Fecha pago':r.fechaPago||'','Estado':r.pagado?'Pagada':'Pendiente'}});
+    const out=L.map(r=>{const e=EI()[baseK(r.k)]||{};return {'Período':pLabel(r.periodo),'Empresa':r.empresa,'Tipo transferencia':e.tipoTransferencia||'','Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||(r.pagado?0:r.saldo)||0),'Fecha pago':r.fechaPago||'','Estado':r.pagado?'Pagada':'Pendiente'}});
     await downloadXlsx('Pagos.xlsx',[{name:'Pagos',rows:out}]);return;
   }
   if(mod==='vh'){
@@ -1580,7 +1642,8 @@ document.addEventListener('click',e=>{
       const tot=sum(ks.map(x=>D.rec[x]),'saldo'),efT=sum(ks,x=>UI.efDraft[x]!=null?+UI.efDraft[x]:0);
       confirmBox(`Registrar ${ks.length} pago(s)`,`Total <b>${fm(tot)}</b> · Efectivo <b>${fm(efT)}</b> · Transferencia <b>${fm(tot-efT)}</b> · Fecha ${fD(UI.payFecha||today())}`,()=>{let n=0;ks.forEach(x=>{if(registrarPago(x,UI.payFecha||today()))n++});toast(n+' pago(s) registrado(s)')},'Registrar pagos');break}
     case 'payUndo':{const c=S.liq[k];confirmBox('Anular pago · '+esc(c.empresa),'La liquidación vuelve a quedar pendiente de pago.',()=>{c.pagado=false;c.fechaPago='';c.ef=0;c.tr=0;saveLiq(c);toast('Pago anulado')},'Anular');break}
-    case 'selOk':UI.sel=new Set(preview(UI.p).list.filter(r=>!r.closed&&r.saldo>=0).map(r=>r.k));render();break;
+    case 'selOk':UI.sel=new Set(liqVisibles().filter(r=>!r.closed&&r.saldo>=0).map(r=>r.k));render();break;
+    case 'porChofer':UI.porChofer=!UI.porChofer;try{localStorage.setItem('vt_porChofer',UI.porChofer?'1':'0')}catch(e){}UI.sel=new Set();UI.liqEmp='';splitEmp.c={};render();break;
     case 'selNone':UI.sel=new Set();render();break;
     case 'closeOne':{const p=UI.p,key=p+'|'+UI.det,r=calcEmp(p,UI.det,UI.ov[key]);
       if(r.saldo<-0.5){toast('No se puede cerrar en negativo: convertí el saldo en adelanto o destildá conceptos');break}
@@ -1612,7 +1675,8 @@ document.addEventListener('change',e=>{
     case 'pp':{const [y,m,h]=UI.p.split('-');const v={y,m,h};v[el.dataset.f]=el.value;UI.p=clampLiqPeriod(`${v.y}-${pad(+v.m)}-${v.h}`);UI.sel=new Set();break}
     case 'showAll':UI.showAll=el.checked;break;
     case 'selRow':el.checked?UI.sel.add(el.dataset.k):UI.sel.delete(el.dataset.k);break;
-    case 'selAll':{const {list}=preview(UI.p);UI.sel=el.checked?new Set(list.filter(r=>!r.closed&&r.saldo>=0).map(r=>r.k)):new Set();break}
+    case 'liqEmp':UI.liqEmp=el.value;UI.sel=new Set();render();break;
+    case 'selAll':{const list=liqVisibles();UI.sel=el.checked?new Set(list.filter(r=>!r.closed&&r.saldo>=0).map(r=>r.k)):new Set();break}
     case 'exA':ov.exA=tg(ov.exA,el.dataset.id,el.checked);break;
     case 'exT':ov.exT=tg(ov.exT,el.dataset.id,el.checked);break;
     case 'exL':ov.exL=tg(ov.exL,el.dataset.id,el.checked);break;
