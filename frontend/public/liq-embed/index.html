@@ -765,7 +765,7 @@ function prestRow(x){
   /** Sin actualización: equivalente en horas (gris) al valor hora indicado. */
   const enHs=(monto,vh,t)=>vh>0?`<div class="subt" title="${t}">≈ ${fn(monto/vh,1)} hs</div>`:'';
   /** Sin valor hora no se puede convertir: se avisa una sola vez (en Monto). */
-  const sinVh=!con&&!(x.vhSol>0)?`<div class="subt" title="${x.sinDiv?'La empresa no tiene división cargada en el ABM':'La división no tiene valor hora cargado'}">sin valor hora</div>`:'';
+  const sinVh=!con&&!(x.vhSol>0)?`<div class="subt"><button type="button" class="lnk" style="font-size:inherit" data-a="fixVh" data-id="${x.id}" title="${x.sinDiv?'La empresa no tiene división: elegila y cargá el valor hora':'La división no tiene valor hora: cargalo'}">sin valor hora · cargar</button></div>`:'';
   return `<tr><td>${fD(x.fecha)}${con?`<div class="subt">VH ${fm(x.vhSol)}</div>`:''}</td><td class="name">${esc(x.empresa)}</td><td>${x.tipo?`<span class="chip">${esc(x.tipo)}</span>`:no}</td><td>${esc(x.desc)}</td>
    <td class="n">${con?`<span class="mut" title="Horas solicitadas × valor hora de la solicitud">${fm(x.monto)}</span><div class="subt">equiv. a la solicitud</div>`:`${fm(x.monto)}${enHs(x.monto,x.vhSol,'Monto ÷ valor hora a la fecha de carga')||sinVh}`}</td>
    <td class="n">${con?`<b>${fn(x.hs,1)} hs</b>`:no}</td><td class="n">${con?fm(x.vh):no}</td>
@@ -1218,6 +1218,35 @@ function newCuadroForm(){const f=UI.vhRef||today(),cur=cuadroVig(f);
    <div class="full"><table><thead><tr><th>División</th><th class="n">Actual</th><th class="n">Nuevo</th></tr></thead><tbody>${cur.map((x,i)=>`<tr><td>${esc(x.d)}</td><td class="n">${x.v?fm(x.v.valor):'—'}</td><td class="n"><input class="money" type="text" inputmode="decimal" name="v${i}" value="${x.v?fmi(x.v.valor):''}"></td></tr>`).join('')}<tr><td><input type="text" name="dnew" placeholder="Nueva división (opcional)" style="width:100%"></td><td></td><td class="n"><input class="money" type="text" inputmode="decimal" name="vnew"></td></tr></tbody></table></div>`,
    fd=>{if(!fd.desde)return 'Indicá la fecha.';let n=0;cur.forEach((x,i)=>{const nv=pm(fd['v'+i]);if(!nv||(x.v&&+x.v.valor===nv))return;addValor(x.d,nv,fd.desde);n++});const vnew=pm(fd.vnew);if(fd.dnew&&vnew>0){addValor(fd.dnew.trim(),vnew,fd.desde);n++}if(!n)return 'No cambiaste ningún valor.';saveCfg('valores');UI.vhRef=fd.desde;toast(n+' división(es) actualizada(s)')},'Guardar vigencia',true)}
 function addValor(d,v,desde){S.valores.filter(x=>x.division===d&&(!x.hasta||x.hasta>=desde)&&(x.desde||'')<desde).forEach(x=>x.hasta=dayBefore(desde));S.valores.push({id:uid('v'),division:d,valor:v,desde,hasta:null})}
+/** Desde Descuentos: cargar la división de la empresa (se guarda en el ABM) y/o el valor hora que falta. */
+function fixVhForm(a){
+  if(!a)return;
+  const e=EI()[norm(a.empresa)];
+  if(!e){toast('La empresa no está en el ABM (Ficha integral → Empresas).');return}
+  const fecha=a.fecha||today(),divs=divisiones();
+  const vDe=d=>d?valorHora(d,fecha)||valorHora(d,today()):0;
+  const opt=d=>{const v=vDe(d);return `<option value="${esc(d)}" ${e.division===d?'selected':''}>${esc(d)}${v?' · '+fm(v):' · sin valor'}</option>`};
+  modal('Valor hora · '+esc(e.nombre),
+    fld('División',e.division
+      ?`<input type="text" name="division" value="${esc(e.division)}" readonly style="opacity:.75"><div class="hint">La división se cambia en Ficha integral → Empresas.</div>`
+      :`<select name="division" required><option value="">Elegí la división…</option>${divs.map(opt).join('')}</select><div class="hint">Se guarda en la ficha de la empresa (ABM).</div>`,1)+
+    fld('Valor hora $',`<input class="money" type="text" inputmode="decimal" name="valor" value="${vDe(e.division)?fmi(vDe(e.division)):''}" placeholder="Solo si la división no tiene valor"><div class="hint">Si la división ya tiene valor hora, dejalo como está. Si lo cargás, aplica a todas las empresas de esa división desde la fecha indicada.</div>`)+
+    fld('Vigente desde',`<input type="date" name="desde" value="${fecha}" required>`),
+    fd=>{
+      const div=String(fd.division||'').trim();if(!div)return 'Elegí la división.';
+      const valor=pm(fd.valor),actual=valorHora(div,fd.desde);
+      if(!actual&&!(valor>0))return 'Esa división no tiene valor hora a esa fecha: cargá el valor.';
+      if(valor>0&&valor!==actual){addValor(div,valor,fd.desde);saveCfg('valores')}
+      if(!e.division){
+        e.division=div;EI.c=null;saveCfg('divisiones');
+        const token=(function(){try{return localStorage.getItem('mi-vettore-token')||''}catch(x){return ''}})();
+        if(e.id&&token)fetch('/api/empresas/'+encodeURIComponent(e.id),{method:'PUT',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({divisionFacturacion:div})})
+          .then(r=>{if(!r.ok)throw new Error(r.status);toast('División guardada en la ficha de '+e.nombre)})
+          .catch(()=>toast('No se pudo guardar la división en el ABM: cargala en Ficha integral → Empresas.'));
+      }
+      toast('Valor hora actualizado');
+    },'Guardar');
+}
 function vhForm(v){modal('Editar valor hora',fld('División',`<input type="text" name="division" required value="${esc(v.division)}">`,1)+fld('Valor $',`<input class="money" type="text" inputmode="decimal" name="valor" required value="${fmi(v.valor)}">`)+fld('Desde',`<input type="date" name="desde" required value="${v.desde||''}">`)+fld('Hasta',`<input type="date" name="hasta" value="${v.hasta||''}">`),fd=>{const valor=pm(fd.valor);if(!(valor>0))return 'Valor inválido.';Object.assign(v,{division:fd.division.trim(),valor,desde:fd.desde,hasta:fd.hasta||null});saveCfg('valores')})}
 
 /* ================= MODAL / TOAST ================= */
@@ -1505,6 +1534,7 @@ document.addEventListener('click',e=>{
     case 'prestK':UI.prestK=k;UI.search='';render();break;
     case 'editLoan':{const L=S.prest[id];if(!L)break;if(loanEstado(L)==='Finalizado'){toast('Descuento finalizado: no se puede editar');loanHist(L);break}loanForm(L);break}
     case 'histLoan':loanHist(S.prest[id]);break;
+    case 'fixVh':fixVhForm(S.adel[id]);break;
     case 'prestF':UI.prestF=k;render();break;
     case 'pick':pickKind=el.dataset.kind;const fi=document.getElementById('fileIn');fi.value='';fi.click();break;
     case 'delNup':confirmBox('Borrar subida de nafta',`Se elimina la subida "${esc(S.nup[k].archivo)}" (${S.nup[k].rows.length} cargas imputadas a ${pLabel(S.nup[k].periodo)}). Solo un administrador puede hacerlo.`,()=>{delete S.nup[k];saveNup(k);toast('Subida borrada')},'Borrar');break;
