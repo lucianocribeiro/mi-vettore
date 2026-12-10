@@ -2256,6 +2256,9 @@ function CierreConceptosResumen({
 }) {
   const [cats, setCats] = useState<CatDiag[]>([]);
   const serverId = otConceptoId(ot);
+  /** OT cerrada: los niveles quedan fijos. */
+  const cerrada = !!ot.cerradaAt;
+  const puedeEditar = !!editable && !cerrada;
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     void apiFetch<CatDiag[]>("/api/diagnostico/categorias", {}, token)
@@ -2267,7 +2270,7 @@ function CierreConceptosResumen({
   const falta = !serverId;
 
   async function guardarLeaf(leafId: string | null) {
-    if (!editable || saving) return;
+    if (!puedeEditar || saving) return;
     if (!leafId) return;
     if (leafId === serverId) return;
     setSaving(true);
@@ -2308,7 +2311,12 @@ function CierreConceptosResumen({
         Un solo arbolito para toda la orden (no se elige por ítem ni por
         proveedor).
       </p>
-      {falta && (
+      {cerrada && editable && (
+        <p className="mb-2 text-[11px] font-medium text-[var(--vl-text-muted)]">
+          OT cerrada: los niveles no se pueden cambiar.
+        </p>
+      )}
+      {falta && !cerrada && (
         <p className="mb-2 text-[11px] font-medium text-amber-700 dark:text-amber-400">
           Obligatorio: completá los 3 niveles.
         </p>
@@ -2318,7 +2326,7 @@ function CierreConceptosResumen({
           cats={cats}
           valueId={serverId}
           required
-          disabled={!editable || saving}
+          disabled={!puedeEditar || saving}
           onPick={(id) => void guardarLeaf(id)}
         />
         {saving && (

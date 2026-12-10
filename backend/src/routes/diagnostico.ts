@@ -118,6 +118,10 @@ router.put(
         res.status(404).json({ error: "OT no encontrada" });
         return;
       }
+      if (ot.cerradaAt) {
+        res.status(409).json({ error: "La OT está cerrada: los niveles no se pueden cambiar" });
+        return;
+      }
       const rol = req.user!.rol as Role;
       const allowed =
         MASTER_WRITE_ROLES.includes(rol as (typeof MASTER_WRITE_ROLES)[number]) ||
