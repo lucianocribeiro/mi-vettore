@@ -117,6 +117,13 @@ const NAV: NavItem[] = [
     ],
   },
   {
+    to: "/mis-liquidaciones",
+    label: "Mis liquidaciones",
+    sub: "Liquidaciones cerradas",
+    icon: CreditCard,
+    roles: ["EMPRESA"],
+  },
+  {
     to: "/sugerencias",
     label: "Sugerencias",
     sub: "Ver feedback",
@@ -188,6 +195,7 @@ export function Sidebar({ open, onClose }: Props) {
     if (perfilExterno) {
       if (n.to === "/m6" && user?.verMantenimiento !== true) return false;
       if (n.to === "/m7" && user?.verTaller !== true) return false;
+      if (n.to === "/mis-liquidaciones" && user?.verLiquidacion !== true) return false;
     }
     return true;
   }).map((n) => {

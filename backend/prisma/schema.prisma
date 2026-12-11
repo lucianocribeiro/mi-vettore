@@ -339,6 +339,8 @@ model EmpresaTransporte {
   /// Módulos extra que habilita el administrador (Documentación siempre está habilitado).
   verMantenimiento       Boolean          @default(false)
   verTaller              Boolean          @default(false)
+  /// La empresa ve sus liquidaciones cerradas (solo lectura).
+  verLiquidacion         Boolean          @default(false)
   /// Si false, no se muestra ni se pide SENASA en las unidades de la empresa.
   pideSenasa             Boolean          @default(true)
   /// Chofer de Vettore manejado como empresa: se liquida individualmente pero

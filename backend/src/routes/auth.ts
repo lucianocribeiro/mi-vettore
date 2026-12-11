@@ -35,7 +35,7 @@ async function empresaNombreForChofer(
   return asig?.empresa.nombre ?? null;
 }
 
-type Modulos = { verMantenimiento: boolean; verTaller: boolean };
+type Modulos = { verMantenimiento: boolean; verTaller: boolean; verLiquidacion: boolean };
 
 /** Internos ven todo; empresa y choferes, lo que el administrador habilitó a la empresa. */
 async function modulosDe(
@@ -43,15 +43,20 @@ async function modulosDe(
   empresaId: string | null | undefined
 ): Promise<Modulos> {
   if (rol !== Role.EMPRESA && rol !== Role.CHOFER) {
-    return { verMantenimiento: true, verTaller: true };
+    return { verMantenimiento: true, verTaller: true, verLiquidacion: false };
   }
   const e = empresaId
     ? await prisma.empresaTransporte.findUnique({
         where: { id: empresaId },
-        select: { verMantenimiento: true, verTaller: true },
+        select: { verMantenimiento: true, verTaller: true, verLiquidacion: true },
       })
     : null;
-  return { verMantenimiento: e?.verMantenimiento ?? false, verTaller: e?.verTaller ?? false };
+  return {
+    verMantenimiento: e?.verMantenimiento ?? false,
+    verTaller: e?.verTaller ?? false,
+    // Solo el usuario de la empresa (no los choferes) ve la liquidación.
+    verLiquidacion: rol === Role.EMPRESA && (e?.verLiquidacion ?? false),
+  };
 }
 
 function publicUser(
@@ -71,7 +76,7 @@ function publicUser(
   },
   chofer?: { esDuenoFlota: boolean } | null,
   empresaNombre?: string | null,
-  modulos: Modulos = { verMantenimiento: true, verTaller: true }
+  modulos: Modulos = { verMantenimiento: true, verTaller: true, verLiquidacion: false }
 ) {
   return {
     id: user.id,
@@ -89,6 +94,7 @@ function publicUser(
     esDuenoFlota: chofer?.esDuenoFlota ?? false,
     verMantenimiento: modulos.verMantenimiento,
     verTaller: modulos.verTaller,
+    verLiquidacion: modulos.verLiquidacion,
     empresaNombre: empresaNombre ?? null,
   };
 }

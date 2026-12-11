@@ -395,4 +395,102 @@ router.get("/choferes", authenticate, async (req: AuthedRequest, res) => {
   }
 });
 
+function normNombre(s: unknown): string {
+  return String(s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const arr = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v) ? (v as Record<string, unknown>[]) : [];
+
+/**
+ * Portal de la empresa de transporte: sus liquidaciones cerradas (solo lectura).
+ * Solo usuarios EMPRESA con el módulo "Liquidación" habilitado en el ABM; nunca ve otras empresas.
+ */
+router.get("/mis-liquidaciones", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    const u = await prisma.usuario.findUnique({
+      where: { id: req.user!.id },
+      select: { rol: true, empresa: { select: { nombre: true, verLiquidacion: true } } },
+    });
+    if (!u || u.rol !== Role.EMPRESA || !u.empresa) {
+      res.status(403).json({ error: "Solo para empresas de transporte" });
+      return;
+    }
+    if (!u.empresa.verLiquidacion) {
+      res.status(403).json({ error: "La liquidación no está habilitada para tu empresa" });
+      return;
+    }
+    const mia = normNombre(u.empresa.nombre);
+    const rows = await prisma.liquidacionDoc.findMany({
+      where: { path: { startsWith: "liq/" } },
+      take: 5000,
+    });
+    const items = rows
+      .map((r) => (r.data || {}) as Record<string, unknown>)
+      .filter((d) => {
+        const k = String(d.k || "");
+        const base = k.includes("::") ? k.slice(0, k.indexOf("::")) : k;
+        return base === mia || normNombre(d.empresa) === mia;
+      })
+      .map((d) => ({
+        periodo: String(d.periodo || ""),
+        empresa: String(d.empresa || ""),
+        cerrada: String(d.cerrada || ""),
+        fact: num(d.fact),
+        viajes: num(d.viajes),
+        horas: num(d.horas),
+        valorHora: num(d.vh),
+        facturacion: arr(d.factRows).map((f) => ({
+          tipo: f.manual ? "Adicional / ajuste" : "Rukas",
+          concepto: String(f.manual ? f.concepto || "" : ""),
+          viajes: f.manual ? null : num(f.viajes),
+          importe: num(f.importe),
+        })),
+        nafta: arr(d.nafta).map((n) => ({
+          patente: String(n.patente || ""),
+          tipo: String(n.tipo || ""),
+          periodos: Array.isArray(n.periodos) ? (n.periodos as unknown[]).map(String) : [],
+          cargas: num(n.cargas),
+          litros: num(n.litros),
+          importe: num(n.importe),
+        })),
+        adelantos: arr(d.adel).map((a) => ({
+          fecha: String(a.fecha || ""),
+          concepto: String(a.tipo || ""),
+          descripcion: String(a.desc || ""),
+          cuota: `${num(a.n)}/${num(a.de)}`,
+          importe: num(a.importe),
+        })),
+        descuentos: arr(d.prest).map((x) => ({
+          concepto: String(x.tipo || ""),
+          descripcion: String(x.concepto || ""),
+          horas: num(x.horas),
+          valorHora: num(x.vh),
+          importe: num(x.importe),
+        })),
+        naftaT: num(d.naftaT),
+        adelT: num(d.adelT),
+        prestT: num(d.prestT),
+        saldo: num(d.saldo),
+        saldoBruto: d.saldoConvertido ? num(d.saldoBruto) : null,
+        saldoConvertido: num(d.saldoConvertido),
+        pagado: d.pagado === true,
+        fechaPago: String(d.fechaPago || ""),
+        efectivo: num(d.ef),
+        transferencia: num(d.tr),
+      }))
+      .sort((a, b) => b.periodo.localeCompare(a.periodo) || a.empresa.localeCompare(b.empresa));
+    res.json({ empresa: u.empresa.nombre, items });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Error al cargar tus liquidaciones" });
+  }
+});
+
 export { router as liquidacionesRouter };

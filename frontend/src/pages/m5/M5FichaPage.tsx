@@ -470,6 +470,7 @@ export function M5FichaPage() {
   const [fEmailChofer, setFEmailChofer] = useState("");
   const [fVerMant, setFVerMant] = useState(false);
   const [fVerTaller, setFVerTaller] = useState(false);
+  const [fVerLiq, setFVerLiq] = useState(false);
   const [fEsVettore, setFEsVettore] = useState(false);
   const [fPideManipulacion, setFPideManipulacion] = useState(true);
   const [fPideSenasaUnidad, setFPideSenasaUnidad] = useState(true);
@@ -736,6 +737,7 @@ export function M5FichaPage() {
     setFEmailChofer("");
     setFVerMant(false);
     setFVerTaller(false);
+    setFVerLiq(false);
     setFEsVettore(false);
     setFPideManipulacion(true);
     setFEstadoChofer("ACTIVO");
@@ -801,6 +803,7 @@ export function M5FichaPage() {
     setFPasswordEmpresa("");
     setFVerMant(!!item.verMantenimiento);
     setFVerTaller(!!item.verTaller);
+    setFVerLiq(!!item.verLiquidacion);
     setFEsVettore(!!item.esVettore);
     setForm({ kind: "empresa", item });
   }
@@ -961,6 +964,7 @@ export function M5FichaPage() {
           password: fPasswordEmpresa || undefined,
           verMantenimiento: fVerMant,
           verTaller: fVerTaller,
+          verLiquidacion: fVerLiq,
           esVettore: fEsVettore,
         };
         if (form.item) {
@@ -3045,6 +3049,14 @@ export function M5FichaPage() {
                     onChange={(e) => setFVerTaller(e.target.checked)}
                   />
                   Taller
+                </label>
+                <label className="mt-2 flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={fVerLiq}
+                    onChange={(e) => setFVerLiq(e.target.checked)}
+                  />
+                  Liquidación (ve sus liquidaciones cerradas)
                 </label>
               </Field>
               <Field label="Vettore">

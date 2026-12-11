@@ -18,6 +18,7 @@ import { InhabilitacionesPage } from "./pages/inhabilitaciones/InhabilitacionesP
 import { TallerExternoPage } from "./pages/m7/TallerExternoPage";
 import { DocumentacionPage } from "./pages/documentacion/DocumentacionPage";
 import { LiquidacionesPage } from "./pages/liquidaciones/LiquidacionesPage";
+import { MisLiquidacionesPage } from "./pages/liquidaciones/MisLiquidacionesPage";
 import { SugerenciasPage } from "./pages/SugerenciasPage";
 import { isInternalOps } from "./types";
 
@@ -82,6 +83,15 @@ function ModuloEmpresaGate({
       ? user?.verTaller === true
       : user?.verMantenimiento === true;
   if (!ok) {
+    return <Navigate to={user ? homePathForUser(user) : "/login"} replace />;
+  }
+  return <>{children}</>;
+}
+
+/** Portal empresa: solo el usuario EMPRESA con "Liquidación" habilitado en el ABM. */
+function MisLiquidacionesGate({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (user?.rol !== "EMPRESA" || user?.verLiquidacion !== true) {
     return <Navigate to={user ? homePathForUser(user) : "/login"} replace />;
   }
   return <>{children}</>;
@@ -239,6 +249,16 @@ export default function App() {
                   <VettoreOpsGate>
                     <LiquidacionesPage />
                   </VettoreOpsGate>
+                </SugerenciasOnlyGate>
+              }
+            />
+            <Route
+              path="/mis-liquidaciones"
+              element={
+                <SugerenciasOnlyGate>
+                  <MisLiquidacionesGate>
+                    <MisLiquidacionesPage />
+                  </MisLiquidacionesGate>
                 </SugerenciasOnlyGate>
               }
             />

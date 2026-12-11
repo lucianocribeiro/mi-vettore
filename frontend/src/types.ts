@@ -25,6 +25,8 @@ export type User = {
   esDuenoFlota?: boolean;
   verMantenimiento?: boolean;
   verTaller?: boolean;
+  /** Usuario empresa: ve sus liquidaciones cerradas. */
+  verLiquidacion?: boolean;
   /** Empresa de transporte vigente (asignación actual) */
   empresaId?: string | null;
   empresaNombre?: string | null;
@@ -298,6 +300,7 @@ export type Empresa = {
   /** Módulos extra habilitados por el administrador. */
   verMantenimiento?: boolean;
   verTaller?: boolean;
+  verLiquidacion?: boolean;
   /** Si false, SENASA no se muestra en las unidades de la empresa. */
   pideSenasa?: boolean;
   /** Chofer de Vettore manejado como empresa: se liquida sin nafta ni taller. */

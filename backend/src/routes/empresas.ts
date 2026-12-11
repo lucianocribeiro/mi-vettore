@@ -183,6 +183,7 @@ router.post("/", ...write, async (req, res) => {
             : Boolean(req.body.permiteMultiCamioneta),
         verMantenimiento: req.body?.verMantenimiento === true,
         verTaller: req.body?.verTaller === true,
+        verLiquidacion: req.body?.verLiquidacion === true,
         pideSenasa: req.body?.pideSenasa !== false,
         esVettore: req.body?.esVettore === true,
       },
@@ -237,6 +238,7 @@ router.put("/:id", ...write, async (req, res) => {
       permiteMultiCamioneta?: boolean;
       verMantenimiento?: boolean;
       verTaller?: boolean;
+      verLiquidacion?: boolean;
       pideSenasa?: boolean;
       esVettore?: boolean;
     } = {};
@@ -282,6 +284,9 @@ router.put("/:id", ...write, async (req, res) => {
     }
     if (req.body?.verTaller !== undefined) {
       data.verTaller = Boolean(req.body.verTaller);
+    }
+    if (req.body?.verLiquidacion !== undefined) {
+      data.verLiquidacion = Boolean(req.body.verLiquidacion);
     }
     if (req.body?.pideSenasa !== undefined) {
       data.pideSenasa = Boolean(req.body.pideSenasa);
