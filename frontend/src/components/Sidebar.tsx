@@ -150,13 +150,13 @@ const NAV: NavItem[] = [
     icon: CreditCard,
     roles: ["ADMINISTRADOR", "OPERACIONES"],
     children: [
-      { to: "/liquidaciones/valores-hora", label: "Valores hora" },
       { to: "/liquidaciones/prestamos", label: "Descuentos" },
       { to: "/liquidaciones/nafta", label: "Nafta" },
       { to: "/liquidaciones/facturacion", label: "Facturación" },
       { to: "/liquidaciones/liquidacion", label: "Liquidación" },
       { to: "/liquidaciones/pago", label: "Pago" },
       { to: "/liquidaciones/panel", label: "Panel de control" },
+      { to: "/liquidaciones/valores-hora", label: "Valores hora" },
     ],
   },
 ];
