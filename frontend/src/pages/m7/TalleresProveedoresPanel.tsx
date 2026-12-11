@@ -1198,6 +1198,8 @@ export function TalleresProveedoresPanel({
               ) : pagoObjetivo > 0 && pagoSaldoRestante > 0.009 ? (
                 <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-400">
                   Pago parcial: quedan pendientes {money(pagoSaldoRestante)}.
+                  {pagoModal.movIds.length > 1 &&
+                    " Se cubren primero las OT más viejas; el saldo queda en la más nueva."}
                 </span>
               ) : null}
             </label>

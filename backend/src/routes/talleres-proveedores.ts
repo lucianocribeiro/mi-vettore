@@ -209,26 +209,20 @@ async function aplicarPagoMovimiento(
   return { pagado, resto: 0 };
 }
 
-/** Reparte un monto de pago entre ítems (proporcional al adeudado). */
+/**
+ * Reparte un pago entre ítems cubriéndolos en orden (vienen del más viejo al
+ * más nuevo): si no alcanza, el saldo pendiente queda solo en los últimos.
+ */
 function repartirMonto(
   montos: number[],
   totalPagar: number
 ): number[] {
-  const total = montos.reduce((a, n) => a + n, 0);
-  if (total <= 0) return montos.map(() => 0);
-  const out: number[] = [];
   let restante = Math.round(totalPagar * 100) / 100;
-  for (let i = 0; i < montos.length; i++) {
-    if (i === montos.length - 1) {
-      out.push(Math.min(restante, montos[i]));
-      break;
-    }
-    const share = Math.round((montos[i] * totalPagar) / total * 100) / 100;
-    const capped = Math.min(share, montos[i], restante);
-    out.push(capped);
-    restante = Math.round((restante - capped) * 100) / 100;
-  }
-  return out;
+  return montos.map((m) => {
+    const share = Math.round(Math.min(m, restante) * 100) / 100;
+    restante = Math.round((restante - share) * 100) / 100;
+    return Math.max(0, share);
+  });
 }
 
 function escalarPagoData(pagoData: PagoData, share: number, totalPago: number): PagoData {
@@ -497,14 +491,14 @@ async function pagarLote(
   }
 }
 
-/** Paga varios ítems pendientes del mismo proveedor. Si el monto es menor al total, reparte proporcional y deja saldos PENDIENTE. */
+/** Paga varios ítems pendientes del mismo proveedor. Si el monto es menor al total, cubre del más viejo al más nuevo y el saldo queda PENDIENTE en el último. */
 router.post(
   "/:id/movimientos/pagar-lote",
   authenticate,
   (req: AuthedRequest, res) => pagarLote(req, res, req.params.id)
 );
 
-/** Un solo pago que cubre ítems de varios proveedores (mismo reparto proporcional). */
+/** Un solo pago que cubre ítems de varios proveedores (mismo reparto: del más viejo al más nuevo). */
 router.post(
   "/pagar-multiple",
   authenticate,
