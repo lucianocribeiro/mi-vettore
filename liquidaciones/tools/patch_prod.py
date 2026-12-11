@@ -80,7 +80,7 @@ DB_ADAPTER = r"""
       limit(){return this},
       async get(){
         const r=await api('GET','/api/liquidaciones/collections/'+encodeURIComponent(name));
-        return {docs:(r.docs||[]).map(d=>({id:d.id,data:()=>d.data}))};
+        return {docs:(r.docs||[]).map(d=>({id:d.id,creado:d.creado||0,data:()=>d.data}))};
       }
     };
   }

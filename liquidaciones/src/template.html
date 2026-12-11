@@ -330,7 +330,7 @@ async function syncChoferesAbm(token){
       limit(){return this},
       async get(){
         const r=await api('GET','/api/liquidaciones/collections/'+encodeURIComponent(name));
-        return {docs:(r.docs||[]).map(d=>({id:d.id,data:()=>d.data}))};
+        return {docs:(r.docs||[]).map(d=>({id:d.id,creado:d.creado||0,data:()=>d.data}))};
       }
     };
   }
@@ -468,7 +468,7 @@ async function loadDB(){
     fa.docs.forEach(d=>{const x=d.data();S.fact[d.id]=JSON.parse(JSON.stringify(x.rows||[]));S.factLog[d.id]=JSON.parse(JSON.stringify(x.log||[]))});
     const ch={};nf.docs.forEach(d=>{const x=d.data();(ch[x.id]=ch[x.id]||[])[x.i]=x.rows});
     nm.docs.forEach(d=>{const x=d.data();if(!x.periodo)return;S.nup[d.id]={id:d.id,periodo:x.periodo,archivo:x.archivo,fecha:x.fecha,usuario:x.usuario,dup:x.dup,rows:JSON.parse(JSON.stringify((ch[d.id]||[]).flat().filter(Boolean)))};(saveNup.ch=saveNup.ch||{})[d.id]=x.chunks});
-    const legacy=[];lq.docs.forEach(d=>{const x=JSON.parse(JSON.stringify(d.data()));if(!x.k||!Array.isArray(x.adel)||!Array.isArray(x.nafta)||!Array.isArray(x.tal)||!Array.isArray(x.prest)){legacy.push(d.id);return}S.liq[x.periodo+'|'+x.k]=x});
+    const legacy=[];lq.docs.forEach(d=>{const x=JSON.parse(JSON.stringify(d.data()));if(!x.k||!Array.isArray(x.adel)||!Array.isArray(x.nafta)||!Array.isArray(x.tal)||!Array.isArray(x.prest)){legacy.push(d.id);return}if(!x.cerradaTs&&d.creado)x.cerradaTs=+d.creado;S.liq[x.periodo+'|'+x.k]=x});
     legacy.forEach(id=>db.doc('liq/'+id).delete().catch(()=>{}));if(legacy.length)setTimeout(()=>toast(`Se descartaron ${legacy.length} liquidación(es) guardadas con un formato de una versión anterior del prototipo.`),600);
     DB=db;dbState='ok';
   }catch(e){dbState='off';toast('No se pudieron leer los datos guardados ('+(e.code||'error')+')')}
@@ -562,7 +562,7 @@ function closeEmp(p,k,ov,modo,extra){
     toast('No se puede cerrar en negativo');return null;
   }
   const rec={periodo:p,k,empresa:r.empresa,modo,fact:r.fact,viajes:r.viajes,factRows:r.factRows,nafta:keep(r.nafta).map(n=>({empresa:n.empresa,patente:n.patente,tipo:n.tipo,cargas:n.cargas,litros:n.litros,importe:n.importe,refs:n.refs,periodos:n.periodos})),adel:keep(r.adel),tal:keep(r.tal),prest:keep(r.prest).map(x=>({...x,acumDespues:x.acum+x.horas})),
-    ef:0,tr:0,pagado:false,fechaPago:'',cerrada:today()};
+    ef:0,tr:0,pagado:false,fechaPago:'',cerrada:today(),cerradaTs:(closeEmp.ts=Math.max(Date.now(),(closeEmp.ts||0)+1))};
   finish(rec);
   if(extra&&extra.saldoConvertido>0){
     rec.saldoBruto=rec.saldo;
@@ -1069,7 +1069,7 @@ function vPago(){
   if(UI.payF==='pend')L=pend;else if(UI.payF==='pag')L=pag;
   if(UI.payP)L=L.filter(r=>r.periodo===UI.payP);
   if(s)L=L.filter(r=>norm(r.empresa).includes(s));
-  L.sort((a,b)=>a.periodo.localeCompare(b.periodo)||a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'}));
+  L.sort(ordCierre);
   const pers=[...new Set(Object.values(D.rec).filter(r=>r.modo!=='historico').map(r=>r.periodo))].sort().reverse();
   const key=r=>r.periodo+'|'+r.k;const efv=r=>UI.efDraft[key(r)]!=null?UI.efDraft[key(r)]:0;
   const selP=[...UI.paySel].filter(k=>pend.some(r=>key(r)===k));UI.paySel=new Set(selP);
@@ -1400,6 +1400,9 @@ async function importNafta(file){
   await waitModal();
 }
 
+/** Orden en que se fueron cerrando las liquidaciones (fecha + hora de cierre); pendientes al final. */
+function ordCierre(a,b){const ca=a.closed===false?'~':String(a.cerrada||''),cb=b.closed===false?'~':String(b.cerrada||'');
+  return ca.localeCompare(cb)||(+a.cerradaTs||0)-(+b.cerradaTs||0)||String(a.periodo||'').localeCompare(String(b.periodo||''))||String(a.empresa||'').localeCompare(String(b.empresa||''),'es',{sensitivity:'base'})}
 /* ================= EXPORT ================= */
 const safeFile=s=>String(s||'export').replace(/[\\/:*?"<>|]+/g,'_').replace(/\s+/g,'_').slice(0,80);
 async function downloadXlsx(fname,sheets){
@@ -1417,11 +1420,11 @@ async function downloadXlsx(fname,sheets){
   try{if(DL)await DL.save({filename:fname,data:blob});else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}toast('Excel exportado')}catch(e){if(e&&e.code!=='declined')toast('No se pudo descargar ('+(e.code||'error')+')')}
 }
 function exportLiqRows(L,p){
-  return L.map(r=>({'Empresa':r.empresa,'Período':pLabel(r.periodo||p),'Estado':r.closed===false?'Pendiente':(r.pagado?'Pagada':'Liquidada'),'Viajes':r.viajes||0,'Horas':Math.round((r.horas||0)*10)/10,'Facturación':Math.round(r.fact||0),'Nafta':Math.round(r.naftaT||0),'GNC':Math.round(r.gnc||0),'Nafta $':Math.round(r.naf||0),'Adelantos':Math.round(r.adelT||0),'Descuentos':Math.round(r.prestT||0),'Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||0),'Pagado':r.pagado?'Sí':'No'}));
+  return L.map(r=>({'Empresa':r.empresa,'Período':pLabel(r.periodo||p),'Estado':r.closed===false?'Pendiente':(r.pagado?'Pagada':'Liquidada'),'Fecha cierre':r.closed===false?'':(r.cerrada||''),'Viajes':r.viajes||0,'Horas':Math.round((r.horas||0)*10)/10,'Facturación':Math.round(r.fact||0),'Nafta':Math.round(r.naftaT||0),'GNC':Math.round(r.gnc||0),'Nafta $':Math.round(r.naf||0),'Adelantos':Math.round(r.adelT||0),'Descuentos':Math.round(r.prestT||0),'Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||0),'Pagado':r.pagado?'Sí':'No'}));
 }
 async function exportP(p){
   const L=UI.mod==='liq'?preview(p).list:Object.values(D.rec).filter(r=>r.periodo===p);
-  await downloadXlsx(`Liquidacion_${safeFile(pLabel(p))}.xlsx`,[{name:'Liquidación',rows:exportLiqRows(L,p),cols:[{wch:34},{wch:14},{wch:11},...Array(12).fill({wch:13})]}]);
+  await downloadXlsx(`Liquidacion_${safeFile(pLabel(p))}.xlsx`,[{name:'Liquidación',rows:exportLiqRows(L.slice().sort(ordCierre),p),cols:[{wch:34},{wch:14},{wch:11},...Array(13).fill({wch:13})]}]);
 }
 async function exportCurrent(arg){
   const mod=UI.mod;
@@ -1429,7 +1432,7 @@ async function exportCurrent(arg){
   if(mod==='panel'){
     if(UI.panelMode==='emp'){
       const e=UI.panelE||(S.empresas[0]||{}).nombre,k=norm(e);
-      const L=Object.values(D.rec).filter(r=>r.k===k).sort((a,b)=>b.periodo.localeCompare(a.periodo));
+      const L=Object.values(D.rec).filter(r=>r.k===k).sort(ordCierre);
       await downloadXlsx(`Panel_${safeFile(e)}.xlsx`,[{name:'Por empresa',rows:exportLiqRows(L)}]);
     }else await exportP(arg||UI.panelP);
     return;
@@ -1470,8 +1473,8 @@ async function exportCurrent(arg){
     if(UI.payF==='pend')L=L.filter(r=>!r.pagado);else if(UI.payF==='pag')L=L.filter(r=>r.pagado);
     if(UI.payP)L=L.filter(r=>r.periodo===UI.payP);
     const s=norm(UI.search);if(s)L=L.filter(r=>norm(r.empresa).includes(s));
-    L.sort((a,b)=>a.periodo.localeCompare(b.periodo)||a.empresa.localeCompare(b.empresa,'es',{sensitivity:'base'}));
-    const out=L.map(r=>{const e=EI()[baseK(r.k)]||{};return {'Período':pLabel(r.periodo),'Empresa':r.empresa,'Tipo transferencia':e.tipoTransferencia||'','Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||(r.pagado?0:r.saldo)||0),'Fecha pago':r.fechaPago||'','Estado':r.pagado?'Pagada':'Pendiente'}});
+    L.sort(ordCierre);
+    const out=L.map(r=>{const e=EI()[baseK(r.k)]||{};return {'Fecha cierre':r.cerrada||'','Período':pLabel(r.periodo),'Empresa':r.empresa,'Tipo transferencia':e.tipoTransferencia||'','Saldo':Math.round(r.saldo||0),'Efectivo':Math.round(r.ef||0),'Transferencia':Math.round(r.tr||(r.pagado?0:r.saldo)||0),'Fecha pago':r.fechaPago||'','Estado':r.pagado?'Pagada':'Pendiente'}});
     await downloadXlsx('Pagos.xlsx',[{name:'Pagos',rows:out}]);return;
   }
   if(mod==='vh'){

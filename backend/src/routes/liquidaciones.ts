@@ -48,6 +48,8 @@ router.get(
         docs: rows.map((r) => ({
           id: r.path.slice(prefix.length),
           data: r.data,
+          // Momento en que se creó el documento (para liq/: cuándo se cerró la liquidación).
+          creado: r.createdAt.getTime(),
         })),
       });
     } catch (err) {
