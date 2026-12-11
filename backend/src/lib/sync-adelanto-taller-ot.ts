@@ -72,6 +72,7 @@ function roundMoney(n: number) {
 type OtSyncShape = {
   id: string;
   numeroOT: string;
+  externo?: boolean | null;
   cerradaAt: Date | null;
   fechaSiniestro: Date | null;
   valorFinal: number | null;
@@ -111,8 +112,14 @@ function importeDeOt(ot: OtSyncShape): number {
   return roundMoney(ot.valorFinal ?? 0);
 }
 
+/** OTE (taller externo): nunca pasa a la liquidación, solo las OT. */
+export function esOte(ot: { externo?: boolean | null; numeroOT?: string | null }): boolean {
+  return !!ot.externo || /^OTE-/i.test(String(ot.numeroOT || "").trim());
+}
+
 function buildAdelanto(ot: OtSyncShape): AdelantoTallerLiq | null {
   if (!ot.cerradaAt) return null;
+  if (esOte(ot)) return null;
   const importe = importeDeOt(ot);
   if (!(importe > 0.009)) return null;
   const empresa = empresaDeOt(ot).trim();
@@ -233,6 +240,7 @@ export async function syncAdelantoTallerDesdeOt(
     include: otInclude,
   });
   if (!ot?.cerradaAt) return { ok: false, skipped: "ot-no-cerrada" };
+  if (esOte(ot)) return { ok: false, skipped: "ote-no-se-liquida" };
   const next = buildAdelanto(ot as unknown as OtSyncShape);
   if (!next) return { ok: false, skipped: "sin-importe-o-empresa" };
 
@@ -288,7 +296,7 @@ export async function syncAllAdelantosTallerDesdeOts(
   updatedById?: string | null
 ) {
   const ots = await prisma.ordenTrabajo.findMany({
-    where: { cerradaAt: { not: null } },
+    where: { cerradaAt: { not: null }, externo: false },
     include: otInclude,
     orderBy: { cerradaAt: "desc" },
     take: 3000,

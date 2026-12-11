@@ -323,6 +323,8 @@ const sum=(a,f)=>a.reduce((s,x)=>s+(typeof f==='function'?f(x):+x[f]||0),0);
 let seq=Date.now()%100000;const uid=p=>(p||'x')+(seq++).toString(36)+Math.random().toString(36).slice(2,6);
 const perOpts=(sel,min)=>PERIODS.filter(p=>!min||p>=min).map(p=>`<option value="${p}" ${p===sel?'selected':''}>${pLabel(p)}</option>`).join('');
 
+/** Adelanto que viene de una OTE (taller externo): no se liquida. */
+const esAdelOTE=a=>!!a&&(/^OTE-/i.test(String(a.origenOtNumero||'').trim())||(norm(a.tipo||'')==='taller'&&/\bOTE-\d/i.test(String(a.desc||''))));
 /* ================= STATE ================= */
 const TALADEL=B.talleres.map(t=>({id:t.id,fecha:t.fecha,empresa:t.empresa,tipo:'Taller',desc:('Taller OT - '+(t.desc||'s/ref')).trim(),patente:t.patente||'',importe:t.importe,cuotas:[{n:1,periodo:perOf(t.fecha),importe:t.importe}]}));
 const ALLADEL=B.adelantos.concat(TALADEL);
@@ -618,7 +620,8 @@ async function loadDB(){
     if(cc&&cc.exists){const c=cc.data()||{};if(Array.isArray(c.divisiones)&&c.divisiones.length)S.catalogos.divisiones=c.divisiones.map(String);if(Array.isArray(c.tiposTransferencia)&&c.tiposTransferencia.length)S.catalogos.tiposTransferencia=c.tiposTransferencia.map(String)}
     // cfg/divisiones es legado: solo rellena huecos si el ABM aún no tiene división.
     if(cd.exists){const m=cd.data().map;S.empresas.forEach(e=>{if(!e.division&&m[norm(e.nombre)]!==undefined)e.division=m[norm(e.nombre)]})}
-    ad.docs.forEach(d=>S.adel[d.id]=JSON.parse(JSON.stringify(d.data())));
+    // Las OTE (taller externo) nunca pasan a la liquidación: solo las OT.
+    ad.docs.forEach(d=>{const x=JSON.parse(JSON.stringify(d.data()));if(!esAdelOTE(x))S.adel[d.id]=x});
     pr.docs.forEach(d=>{const x={...d.data()};if(x.desc){x.concepto=x.concepto+' – '+x.desc;x.desc=''}S.prest[d.id]=x});
     fa.docs.forEach(d=>{const x=d.data();S.fact[d.id]=JSON.parse(JSON.stringify(x.rows||[]));S.factLog[d.id]=JSON.parse(JSON.stringify(x.log||[]))});
     const ch={};nf.docs.forEach(d=>{const x=d.data();(ch[x.id]=ch[x.id]||[])[x.i]=x.rows});
