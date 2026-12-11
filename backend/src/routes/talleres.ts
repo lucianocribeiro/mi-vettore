@@ -1188,7 +1188,8 @@ router.post(
           .trim()
           .toUpperCase();
         if (!patente) continue;
-        if (patente === "AB123CD" && /^ejemplo/i.test(celda(cDetalle, row))) continue;
+        // Fila de ejemplo de la plantilla (vieja: "Ejemplo" en Detalle; nueva: "(ejemplo: …)" en Falla).
+        if (patente === "AB123CD" && /ejemplo/i.test(celda(cDetalle, row) + " " + celda(cFalla, row))) continue;
         const kmRaw = cKm ? Number(row.getCell(cKm).value) : NaN;
         const kmFila = Number.isFinite(kmRaw) && kmRaw >= 0 ? Math.round(kmRaw) : null;
         const tipoItemRaw = celda(cTipo, row).toUpperCase();
@@ -1196,7 +1197,11 @@ router.post(
         const esExterno = ["externo", "ote", "taller externo"].includes(tipoOtFila);
         const tipoItem: "FACTURA" | "RENDICION" | "PRESUPUESTO" =
           tipoItemRaw === "RENDICION" || tipoItemRaw === "PRESUPUESTO" ? tipoItemRaw : "FACTURA";
-        const numeroOtFila = celda(cOT, row).toUpperCase();
+        // OT: si viene solo el número (1179), se completa con el prefijo (OT-1179 / OTE-0016).
+        const otCelda = celda(cOT, row).toUpperCase().replace(/\s+/g, "");
+        const numeroOtFila = /^\d+$/.test(otCelda)
+          ? `${esExterno ? "OTE" : "OT"}-${otCelda.padStart(4, "0")}`
+          : otCelda.replace(/^(OTE?)(\d)/, "$1-$2");
         let categoriaFila: string | null = null;
         const n1 = celda(cN1, row);
         if (n1) {
