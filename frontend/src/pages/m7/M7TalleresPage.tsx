@@ -1030,6 +1030,13 @@ export function M7TalleresPage() {
                     onSaved={replaceOt}
                     onError={setError}
                   />
+                  <KmOt
+                    ot={ot}
+                    token={token}
+                    editable={isOps(rol)}
+                    onSaved={replaceOt}
+                    onError={setError}
+                  />
                   <FechaSiniestro
                     ot={ot}
                     token={token}
@@ -3337,6 +3344,108 @@ function FallaOt({
     <div className="mt-1">
       <span className="text-xs font-semibold text-[var(--vl-text-muted)]">Falla: </span>
       <span className="whitespace-pre-wrap text-sm text-[var(--vl-text)]">{actual || "—"}</span>
+      {editable && token && (
+        <button
+          type="button"
+          onClick={() => setEditando(true)}
+          className="ml-2 text-xs font-medium text-[#1e4080] underline-offset-2 hover:underline dark:text-sky-300"
+        >
+          Editar
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Km de la OT: editable por Vettore aunque la OT esté cerrada (para corregir errores). */
+function KmOt({
+  ot,
+  token,
+  editable,
+  onSaved,
+  onError,
+}: {
+  ot: OrdenTrabajo;
+  token: string | null;
+  editable: boolean;
+  onSaved: (ot: OrdenTrabajo) => void;
+  onError: (msg: string | null) => void;
+}) {
+  const actual = ot.kmAlMomento ?? null;
+  const [editando, setEditando] = useState(false);
+  const [draft, setDraft] = useState(actual != null ? String(actual) : "");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setDraft(actual != null ? String(actual) : "");
+    setEditando(false);
+  }, [ot.id, actual]);
+
+  async function guardar() {
+    if (!token) return;
+    const limpio = draft.replace(/[.\s]/g, "").trim();
+    const km = limpio === "" ? null : Number(limpio);
+    if (km !== null && (!Number.isInteger(km) || km < 0)) {
+      onError("Km inválido: ingresá un número entero.");
+      return;
+    }
+    if (km === actual) {
+      setEditando(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiFetch(`/api/talleres/${ot.id}/km`, { method: "PATCH", body: JSON.stringify({ km }) }, token);
+      onSaved({ ...ot, kmAlMomento: km });
+      onError(null);
+      setEditando(false);
+    } catch (e) {
+      onError(e instanceof ApiError ? e.message : "No se pudo guardar el km");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (editando) {
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <label className="text-xs font-semibold text-[var(--vl-text-muted)]">Km:</label>
+        <input
+          type="text"
+          inputMode="numeric"
+          className="w-32 rounded-md border border-[var(--vl-card-border)] bg-[var(--vl-page)] px-2 py-1 text-sm text-[var(--vl-text)]"
+          value={draft}
+          disabled={saving}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void guardar();
+            if (e.key === "Escape") setEditando(false);
+          }}
+        />
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void guardar()}
+          className="text-xs font-medium text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+        >
+          {saving ? "Guardando…" : "Guardar"}
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => setEditando(false)}
+          className="text-xs font-medium text-[var(--vl-text-muted)] hover:underline"
+        >
+          Cancelar
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-1">
+      <span className="text-xs font-semibold text-[var(--vl-text-muted)]">Km: </span>
+      <span className="text-sm text-[var(--vl-text)]">{actual != null ? actual.toLocaleString("es-AR") : "—"}</span>
       {editable && token && (
         <button
           type="button"

@@ -762,26 +762,6 @@ router.get("/historial", authenticate, async (req: AuthedRequest, res) => {
   }
 });
 
-/** Formato del Excel exportado del historial; la plantilla y el import usan el mismo. */
-const HISTORIAL_COLUMNAS = [
-  { header: "OT", key: "ot", width: 12 },
-  { header: "Tipo OT", key: "tipoOt", width: 16 },
-  { header: "Fecha", key: "fecha", width: 12 },
-  { header: "Patente", key: "patente", width: 12 },
-  { header: "Empresa de Transporte", key: "empresa", width: 24 },
-  { header: "Km", key: "km", width: 10 },
-  { header: "Falla", key: "falla", width: 28 },
-  { header: "Detalle", key: "detalle", width: 32 },
-  { header: "Chofer", key: "chofer", width: 22 },
-  { header: "Taller", key: "taller", width: 24 },
-  { header: "Descripcion", key: "descripcion", width: 32 },
-  { header: "Importe", key: "importe", width: 12 },
-  { header: "Tipo", key: "tipo", width: 12 },
-  { header: "Nivel 1", key: "n1", width: 18 },
-  { header: "Nivel 2", key: "n2", width: 18 },
-  { header: "Nivel 3", key: "n3", width: 20 },
-];
-
 /** Columnas comunes de los reportes de historial (orden pedido en la reunión). */
 const HIST_COLS_BASE = [
   { header: "OT", key: "ot", width: 12 },
@@ -1033,24 +1013,22 @@ router.get("/historial/plantilla", authenticate, async (req: AuthedRequest, res)
     });
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Historial talleres");
-    sheet.columns = HISTORIAL_COLUMNAS;
+    // Mismo formato que el Excel "Consolidado" (una fila por OT): se puede exportar, editar e importar.
+    sheet.columns = HIST_COLS_CONSOLIDADO;
     sheet.getRow(1).font = { bold: true };
     const ejemplo = cats.find((c) => c.nivel === 3);
     const ej = diagnosticoPathFromId(cats, ejemplo?.id);
     const hoy = new Date().toISOString().slice(0, 10);
     sheet.addRow({
-      patente: "AB123CD",
       ot: "",
       tipoOt: "OT",
-      km: 120000,
-      falla: "Service",
-      detalle: "Ejemplo: borrar esta fila",
-      chofer: "",
-      taller: "Taller X",
-      descripcion: "Cambio de aceite y filtros",
-      importe: 85000,
-      tipo: "FACTURA",
       fecha: hoy,
+      patente: "AB123CD",
+      empresa: "",
+      km: 120000,
+      falla: "Service (ejemplo: borrar esta fila)",
+      chofer: "",
+      importe: 85000,
       n1: ej.nivel1 ?? "",
       n2: ej.nivel2 ?? "",
       n3: ej.nivel3 ?? "",
@@ -1072,13 +1050,14 @@ router.get("/historial/plantilla", authenticate, async (req: AuthedRequest, res)
     const ayuda = workbook.addWorksheet("Instrucciones");
     ayuda.getColumn(1).width = 110;
     [
-      "Mismo formato que el Excel que se exporta del historial: podés exportar, editar y volver a importar.",
+      "Mismo formato que el Excel CONSOLIDADO del historial (una fila por OT): podés exportar, editar y volver a importar.",
       "Obligatorias: Patente y Falla. El resto es opcional pero recomendado.",
       "OT: dejar vacío para cargas nuevas. Si tiene número (viene del export), 'Actualizar datos' modifica esa OT.",
       "Tipo OT: 'OT' (taller interno) o 'Taller externo' (OTE: importe $ opcional).",
-      "Fecha: AAAA-MM-DD, una sola por fila: fecha del siniestro (OT) o de la reparación (taller externo). Km: kilometraje al momento de la reparación.",
-      "Tipo: FACTURA, RENDICION o PRESUPUESTO (si se deja vacío, FACTURA). Chofer es solo de referencia.",
+      "Fecha: AAAA-MM-DD, fecha de la reparación. Km: kilometraje al momento de la reparación.",
+      "Importe: total facturado de la OT. Empresa de Transporte y Chofer son solo de referencia (la empresa sale de la patente).",
       "Nivel 1 / 2 / 3: copiar exactamente desde la hoja Conceptos.",
+      "Opcional: se pueden agregar columnas 'Taller' y 'Descripción' (las del Excel detallado) y también se importan.",
       "La patente debe existir en la flota; si no, la fila se omite.",
     ].forEach((t) => ayuda.addRow([t]));
 
@@ -2528,6 +2507,36 @@ router.patch("/:id/falla", authenticate, async (req: AuthedRequest, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "No se pudo guardar la falla" });
+  }
+});
+
+/** Km de la OT: Vettore lo puede corregir aunque la OT esté cerrada (como la falla). */
+router.patch("/:id/km", authenticate, async (req: AuthedRequest, res) => {
+  try {
+    if (!isInternalOpsRole(req.user!.rol)) {
+      res.status(403).json({ error: "Solo Vettore puede editar el km" });
+      return;
+    }
+    const raw = String(req.body?.km ?? "").replace(/[.\s]/g, "").trim();
+    const km = raw === "" ? null : Number(raw);
+    if (km !== null && (!Number.isInteger(km) || km < 0 || km > 3_000_000)) {
+      res.status(400).json({ error: "Km inválido (número entero entre 0 y 3.000.000)" });
+      return;
+    }
+    const ot = await prisma.ordenTrabajo.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!ot) {
+      res.status(404).json({ error: "OT no encontrada" });
+      return;
+    }
+    await prisma.$transaction([
+      prisma.ordenTrabajo.update({ where: { id: ot.id }, data: { kmAlMomento: km } }),
+      // El historial de mantenimiento generado por esta OT toma el km corregido.
+      prisma.registroMantenimiento.updateMany({ where: { otId: ot.id }, data: { km } }),
+    ]);
+    res.json({ ok: true, km });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "No se pudo guardar el km" });
   }
 });
 
