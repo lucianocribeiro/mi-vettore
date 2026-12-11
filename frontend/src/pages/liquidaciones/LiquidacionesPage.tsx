@@ -74,6 +74,8 @@ export function LiquidacionesPage() {
     return () => window.removeEventListener("message", onMsg);
   }, [navigate, slug]);
 
+  // También al volver a tocar la etapa actual en el menú (location.key cambia):
+  // si estaba dentro del detalle de una empresa, vuelve a la lista.
   useEffect(() => {
     if (!slug) return;
     const win = iframeRef.current?.contentWindow;
@@ -83,7 +85,7 @@ export function LiquidacionesPage() {
     } catch {
       /* ignore */
     }
-  }, [mod, slug]);
+  }, [mod, slug, location.key]);
 
   // Ajustar alto del iframe al contenido → un solo scroll afuera.
   useEffect(() => {

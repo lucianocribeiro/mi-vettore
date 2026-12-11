@@ -91,6 +91,7 @@ type OtSyncShape = {
     importe: number;
     aprobado: boolean;
     sugeridoEmpresa?: boolean | null;
+    categoriaDiagnostico?: { nombre: string } | null;
   }>;
 };
 
@@ -118,13 +119,18 @@ function buildAdelanto(ot: OtSyncShape): AdelantoTallerLiq | null {
   if (!empresa) return null;
   const fecha = isoDay(ot.fechaSiniestro ?? ot.cerradaAt);
   const periodo = periodoDeFecha(fecha);
+  // Descripción corta: número de OT + concepto elegido del listado en los
+  // ítems facturados (si no hay, los presupuestados aprobados; si tampoco, la falla).
+  const facturados = ot.items.filter((i) => i.tipo === "FACTURA" || i.tipo === "RENDICION");
+  const base = facturados.length ? facturados : ot.items.filter((i) => i.tipo === "PRESUPUESTO" && i.aprobado);
+  const conceptos = [
+    ...new Set(base.map((i) => i.categoriaDiagnostico?.nombre?.trim()).filter(Boolean)),
+  ].join(", ");
   const falla = String(ot.solicitud.falla || "")
     .replace(/\s+/g, " ")
     .trim();
-  const desc = `Taller OT - ${ot.numeroOT}${falla ? ` - ${falla}` : ""}`.slice(
-    0,
-    240
-  );
+  const detalle = conceptos || falla;
+  const desc = `${ot.numeroOT}${detalle ? ` · ${detalle}` : ""}`.slice(0, 90);
   return {
     id: adelantoIdDesdeOt(ot.numeroOT),
     fecha,
@@ -164,6 +170,7 @@ const otInclude = {
       importe: true,
       aprobado: true,
       sugeridoEmpresa: true,
+      categoriaDiagnostico: { select: { nombre: true } },
     },
   },
 } as const;
