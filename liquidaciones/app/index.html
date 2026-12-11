@@ -1246,10 +1246,12 @@ function vPago(){
     const ef=efv(r),bad=!(ef>=0&&ef<=r.saldo+0.5);
     return `<tr class="${UI.paySel.has(k)?'sel':''}"><td><input type="checkbox" ${UI.paySel.has(k)?'checked':''} data-a="paySel" data-k="${esc(k)}" data-ch="1"></td><td>${pLabel(r.periodo)}</td><td class="name"><a class="lnk" style="color:#fff;font-weight:600;font-size:13px" data-a="open" data-k="${esc(r.k)}" data-p="${r.periodo}">${esc(r.empresa)}</a></td><td>${esc(e.tipoTransferencia||'—')}</td><td class="n"><b>${fm(r.saldo)}</b></td>
      <td class="n"><input class="money ${bad?'bad':''}" type="text" inputmode="decimal" value="${fmi(ef)}" data-a="efIn" data-k="${esc(k)}" data-ch="1"><div class="subt"><button class="lnk" data-a="efAll" data-k="${esc(k)}">todo</button> · <button class="lnk" data-a="efNone" data-k="${esc(k)}">nada</button></div></td>
-     <td class="n">${bad?'<span class="neg">inválido</span>':fm(r.saldo-ef)}</td><td><input type="date" value="${UI.fpDraft[k]||today()}" data-a="fpIn" data-k="${esc(k)}" data-ch="1"></td><td><span class="chip w">Pendiente</span></td><td><button class="btn sm green" data-a="payOne" data-k="${esc(k)}" ${bad?'disabled':''}>Registrar pago</button></td></tr>`}).join('')||`<tr><td colspan="10" class="empty">${UI.payF==='pend'?'No hay liquidaciones cerradas pendientes de pago.':'Sin registros.'}</td></tr>`}
+     <td class="n">${bad?'<span class="neg">inválido</span>':fm(r.saldo-ef)}</td><td><input type="date" value="${fechaPagoK(k)}" data-a="fpIn" data-k="${esc(k)}" data-ch="1"></td><td><span class="chip w">Pendiente</span></td><td><button class="btn sm green" data-a="payOne" data-k="${esc(k)}" ${bad?'disabled':''}>Registrar pago</button></td></tr>`}).join('')||`<tr><td colspan="10" class="empty">${UI.payF==='pend'?'No hay liquidaciones cerradas pendientes de pago.':'Sin registros.'}</td></tr>`}
   </tbody></table></div>
   <p class="legend">Acá aparecen las liquidaciones <b>cerradas</b> con saldo a pagar. Ingresá el monto que se abona en <b>efectivo</b> (entre $0 y el saldo); la <b>transferencia</b> es la diferencia, así siempre se cancela el total. Por defecto se propone $0 en efectivo (100% transferencia). Las liquidaciones históricas del Excel ya figuran pagadas y se consultan en el Panel de control.</p>`;
 }
+/** Fecha de pago de una fila: la elegida en la fila, si no la general, si no hoy. */
+const fechaPagoK=k=>UI.fpDraft[k]||UI.payFecha||today();
 function registrarPago(k,fecha){const r=D.rec[k];if(!r||r.pagado||r.modo==='historico')return false;const ef=UI.efDraft[k]!=null?+UI.efDraft[k]:0;if(!(ef>=0&&ef<=r.saldo+0.5))return false;
   const c=S.liq[k];c.ef=Math.round(ef);c.tr=Math.max(0,c.saldo)-c.ef;c.pagado=true;c.fechaPago=fecha||today();saveLiq(c);delete UI.efDraft[k];UI.paySel.delete(k);return true}
 
@@ -1692,10 +1694,10 @@ document.addEventListener('click',e=>{
     case 'paySelNone':UI.paySel=new Set();render();break;
     case 'efAll':UI.efDraft[k]=Math.round(D.rec[k].saldo);render();break;
     case 'efNone':UI.efDraft[k]=0;render();break;
-    case 'payOne':{const r=D.rec[k];const ef=UI.efDraft[k]!=null?+UI.efDraft[k]:0;confirmBox('Registrar pago · '+esc(r.empresa),`${pLabel(r.periodo)} · saldo <b>${fm(r.saldo)}</b><br>Efectivo <b>${fm(ef)}</b> · Transferencia <b>${fm(r.saldo-ef)}</b> · Fecha ${fD(UI.fpDraft[k]||today())}`,()=>{registrarPago(k,UI.fpDraft[k]);toast('Pago registrado')},'Registrar pago');break}
+    case 'payOne':{const r=D.rec[k];const ef=UI.efDraft[k]!=null?+UI.efDraft[k]:0;confirmBox('Registrar pago · '+esc(r.empresa),`${pLabel(r.periodo)} · saldo <b>${fm(r.saldo)}</b><br>Efectivo <b>${fm(ef)}</b> · Transferencia <b>${fm(r.saldo-ef)}</b> · Fecha ${fD(fechaPagoK(k))}`,()=>{registrarPago(k,fechaPagoK(k));toast('Pago registrado')},'Registrar pago');break}
     case 'payMany':{const ks=[...UI.paySel],bad=ks.filter(x=>{const r=D.rec[x],t=UI.efDraft[x]!=null?+UI.efDraft[x]:0;return !(t>=0&&t<=r.saldo+0.5)});if(bad.length){toast('Hay montos de efectivo inválidos en la selección.');return}
       const tot=sum(ks.map(x=>D.rec[x]),'saldo'),efT=sum(ks,x=>UI.efDraft[x]!=null?+UI.efDraft[x]:0);
-      confirmBox(`Registrar ${ks.length} pago(s)`,`Total <b>${fm(tot)}</b> · Efectivo <b>${fm(efT)}</b> · Transferencia <b>${fm(tot-efT)}</b> · Fecha ${fD(UI.payFecha||today())}`,()=>{let n=0;ks.forEach(x=>{if(registrarPago(x,UI.payFecha||today()))n++});toast(n+' pago(s) registrado(s)')},'Registrar pagos');break}
+      confirmBox(`Registrar ${ks.length} pago(s)`,`Total <b>${fm(tot)}</b> · Efectivo <b>${fm(efT)}</b> · Transferencia <b>${fm(tot-efT)}</b> · Fecha ${(()=>{const fs=[...new Set(ks.map(fechaPagoK))];return fs.length===1?fD(fs[0]):'la de cada fila ('+fs.map(fD).join(', ')+')'})()}`,()=>{let n=0;ks.forEach(x=>{if(registrarPago(x,fechaPagoK(x)))n++});toast(n+' pago(s) registrado(s)')},'Registrar pagos');break}
     case 'payUndo':{const c=S.liq[k];confirmBox('Anular pago · '+esc(c.empresa),'La liquidación vuelve a quedar pendiente de pago.',()=>{c.pagado=false;c.fechaPago='';c.ef=0;c.tr=0;saveLiq(c);toast('Pago anulado')},'Anular');break}
     case 'selOk':UI.sel=new Set(liqVisibles().filter(r=>!r.closed&&r.saldo>=0).map(r=>r.k));render();break;
     case 'porChofer':UI.porChofer=!UI.porChofer;try{localStorage.setItem('vt_porChofer',UI.porChofer?'1':'0')}catch(e){}UI.sel=new Set();UI.liqEmp='';splitEmp.c={};render();break;
@@ -1742,8 +1744,9 @@ document.addEventListener('change',e=>{
     case 'payP':UI.payP=el.value;break;
     case 'paySel':el.checked?UI.paySel.add(el.dataset.k):UI.paySel.delete(el.dataset.k);break;
     case 'efIn':{const r=D.rec[el.dataset.k],raw=String(el.value||'').trim(),v=pm(raw);if(raw===''||!(v>=0)||v>r.saldo+0.5){UI.efDraft[el.dataset.k]=raw===''?-1:(Number.isFinite(v)?v:-1);toast(`El efectivo debe estar entre $ 0 y ${fm(r.saldo)}.`)}else UI.efDraft[el.dataset.k]=Math.round(v);break}
-    case 'fpIn':UI.fpDraft[el.dataset.k]=el.value;break;
-    case 'payFecha':{UI.payFecha=el.value;const f=el.value||today();Object.keys(D.rec||{}).forEach(k=>{const r=D.rec[k];if(r&&!r.pagado&&r.modo!=='historico')UI.fpDraft[k]=f});break}
+    // Fechas de pago: se guardan sin redibujar (redibujar mientras se tipea saca el foco y corta la fecha).
+    case 'fpIn':if(el.value)UI.fpDraft[el.dataset.k]=el.value;return;
+    case 'payFecha':{if(!el.value)return;UI.payFecha=el.value;const f=el.value;Object.keys(D.rec||{}).forEach(k=>{const r=D.rec[k];if(r&&!r.pagado&&r.modo!=='historico')UI.fpDraft[k]=f});document.querySelectorAll('input[data-a="fpIn"]').forEach(x=>{if(x!==document.activeElement)x.value=f});return}
     case 'upP':if(el.dataset.k==='fact'){UI.upFact=el.value;UI.factP=el.value}else{UI.upNafta=el.value;UI.naftaP=el.value;UI.naftaF=null}break;
     case 'hsL':ov.hs[el.dataset.id]=Math.max(0,+el.value||0);break;
     case 'vhRef':UI.vhRef=el.value;break;
